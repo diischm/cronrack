@@ -13,7 +13,7 @@
 
 
 # --- stage 1: build the virtual environment --------------------------------------------
-FROM python:3.12.16-slim-trixie@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS build
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -28,7 +28,7 @@ RUN /opt/venv/bin/pip install --only-binary=:all: -r /tmp/requirements.txt \
 
 
 # --- stage 2: the image that actually runs ----------------------------------------------
-FROM python:3.12.16-slim-trixie@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # PATH: use the venv's python/uvicorn. PYTHONDONTWRITEBYTECODE: the filesystem is
 # read-only at runtime (bytecode is compiled below instead). PYTHONUNBUFFERED: logs
