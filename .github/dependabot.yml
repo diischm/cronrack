@@ -14,3 +14,13 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: "deps(docker)"
+
+  # The server's Python packages (server/requirements.txt: Django, Channels, uvicorn, ...),
+  # so a security release like Django 6.1.4 arrives as a pull request.
+  # agent/requirements.txt is left out on purpose: it is pinned by hash and upgraded by hand.
+  - package-ecosystem: pip
+    directory: /server
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps(server)"
