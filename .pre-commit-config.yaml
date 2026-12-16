@@ -5,6 +5,7 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=500"]
       - id: check-yaml
+        args: ["--allow-multiple-documents"]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: 44b5042edab9382aba712eed4f9c7bab7a3d6a3e  # frozen: v0.17.0

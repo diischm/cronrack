@@ -196,24 +196,33 @@ Monitoring a Kubernetes/k3s cluster (opt-in, read-only): see [docs/kubernetes-mo
 
 2. On the host, download the installer, read it, then run it. With Tailscale (Option A):
 
-   ```bash
-   curl -fsSLO https://myserver.tail1234.ts.net/agent/install.sh
-   ```
+   The Add host page shows this command with your server and the agent package's
+   SHA-256 already filled in; copy it from there:
 
    ```bash
-   less install.sh
+   SERVER=https://<your-server>
+   HASH=<the agent package SHA-256 shown on the Add host page>
+   f=$(mktemp) \
+     && curl -fsSL "$SERVER/agent/install.sh" -o "$f" \
+     && less "$f" \
+     && sudo bash "$f" --server "$SERVER" --expect-sha256 "$HASH"; rm -f "$f"
    ```
 
-   ```bash
-   sudo bash install.sh --server https://myserver.tail1234.ts.net
-   ```
+   It saves the installer to a private temporary file (`mktemp`), opens it in `less` so you
+   can read it (press `q` to go on), and only then runs it. Quitting `less` always goes on;
+the place to stop is the installer's own `Continue? [Y/n]` question, before it changes
+anything. CronRack never asks you to pipe
+   a download straight into `sudo bash`: then you can't read the script, and a download
+   cut off half-way runs half a script.
 
    With Caddy's own certificate (Option B), go to the folder with `cronrack-ca.crt` and add
-   it to both commands: `curl -fsSLO --cacert cronrack-ca.crt https://<your-server>/agent/install.sh`,
-   then `sudo bash install.sh --server https://<your-server> --ca-file cronrack-ca.crt`.
-   (The page also shows a one-line `curl ... | sudo bash` command; it does the same, but
-   you can't read the script first.) To check the package against the source instead of
-   trusting the server, add `--expect-sha256`: see
+   `--cacert cronrack-ca.crt` to the `curl` and `--ca-file cronrack-ca.crt` to the
+   `sudo bash` line (the page shows this variant too).
+
+   The hash on the page is the one **your server** reports. To check it against something
+   the server doesn't control, compare it with the agent hash on the
+   [GitHub release](https://github.com/diischm/cronrack/releases) for your version, or build
+   it from source: see
    [docs/trust-the-agent.md](docs/trust-the-agent.md#installing-it-the-verifiable-way).
 
    The installer first shows what it will do and asks `Continue? [Y/n]`. When it asks for
@@ -281,23 +290,22 @@ Update the server first. An older agent keeps working with a newer server, so yo
 need this when the agent changed (the CHANGELOG says so). On the host:
 
 ```bash
-curl -fsSLO https://myserver.tail1234.ts.net/agent/install.sh
+SERVER=https://<your-server>
+HASH=<the new agent package SHA-256>
+f=$(mktemp) \
+  && curl -fsSL "$SERVER/agent/install.sh" -o "$f" \
+  && less "$f" \
+  && sudo bash "$f" --server "$SERVER" --upgrade --expect-sha256 "$HASH"; rm -f "$f"
 ```
 
-```bash
-sudo bash install.sh --server https://myserver.tail1234.ts.net --upgrade
-```
+The new hash is in the GitHub release notes for that version (from v0.1.0), or build it
+from source ([docs/trust-the-agent.md](docs/trust-the-agent.md#installing-it-the-verifiable-way)).
 
 With Caddy's own certificate (Option B), trust the CA the installer already copied to the
-host (`sudo` on curl too, because only root can read it):
-
-```bash
-sudo curl -fsSLO --cacert /etc/cronrack/ca.crt https://<your-server>/agent/install.sh
-```
-
-```bash
-sudo bash install.sh --server https://<your-server> --upgrade
-```
+host: write the `curl` line as
+`sudo curl -fsSL --cacert /etc/cronrack/ca.crt "$SERVER/agent/install.sh" > "$f"`
+(`sudo` on curl too, because only root can read that file; `> "$f"` instead of `-o "$f"`,
+because root may not write into your temporary file in `/tmp`).
 
 Agent 0.5.0 moves Docker access from the `docker` group to the read-only Docker proxy by
 itself during `--upgrade`.
@@ -310,10 +318,14 @@ installed in `/opt/cronrack-agent/INSTALLED`. Details and exit codes:
 
 ### Uninstall an agent
 
-On the host, with the installer you downloaded:
+On the host:
 
 ```bash
-sudo bash install.sh --uninstall
+SERVER=https://<your-server>
+f=$(mktemp) \
+  && curl -fsSL "$SERVER/agent/install.sh" -o "$f" \
+  && less "$f" \
+  && sudo bash "$f" --uninstall; rm -f "$f"
 ```
 
 It runs `uninstall.sh` from the installed package (also at `https://<your-server>/agent/uninstall.sh`).
@@ -332,7 +344,12 @@ Then delete the host in the dashboard (host settings, Delete), which also cancel
    token when asked:
 
    ```bash
-   curl -fsSL https://<new-server>/agent/install.sh | sudo bash -s -- --server https://<new-server> --new-token
+   SERVER=https://<new-server>
+   HASH=<the agent package SHA-256 shown on that page>
+   f=$(mktemp) \
+     && curl -fsSL "$SERVER/agent/install.sh" -o "$f" \
+     && less "$f" \
+     && sudo bash "$f" --server "$SERVER" --expect-sha256 "$HASH" --new-token; rm -f "$f"
    ```
 
    Without `--new-token`, a re-run keeps the old token and the agent can't connect.

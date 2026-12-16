@@ -5,6 +5,7 @@ get_owned_host(), which answers 404 for anyone else's host (IDOR protection).
 All views require login; POST views are CSRF-protected by CsrfViewMiddleware.
 """
 
+import re
 import secrets
 
 from django.conf import settings
@@ -18,6 +19,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from agents.package import agent_package
 from cronrack.http import wants_json
 from hosts.access import get_owned_host
 from hosts.forms import DeleteHostForm, HostNameForm
@@ -52,6 +54,42 @@ CADDY_ROOT_CA = "/data/caddy/pki/authorities/local/root.crt"
 CA_FILE_NAME = "cronrack-ca.crt"
 
 
+# Characters a server URL may have. It goes inside "..." in a shell command, so anything
+# the shell would expand there ($, `, \, ") must never get in.
+_SAFE_SERVER_URL = re.compile(r"https?://[A-Za-z0-9.\-:\[\]]+", re.ASCII)
+_SAFE_SHA256 = re.compile(r"[0-9a-f]{64}", re.ASCII)
+_SAFE_FILE_NAME = re.compile(r"[A-Za-z0-9._-]+", re.ASCII)
+
+
+def install_snippet(server_url: str, sha256: str, ca_file: str | None = None) -> str:
+    """Download install.sh to a private temp file, read it, then run it with the hash.
+
+    Never piped straight into a shell: the script is on disk before it runs, so it can be read
+    first, and a download cut off half-way can't run half a script. --expect-sha256 pins
+    the package to the hash shown on the page (the server's own; the page says how to
+    check it independently).
+    """
+    if (
+        not _SAFE_SERVER_URL.fullmatch(server_url)
+        or not _SAFE_SHA256.fullmatch(sha256)
+        or (ca_file is not None and not _SAFE_FILE_NAME.fullmatch(ca_file))
+    ):
+        raise ValueError("a value isn't safe to put in a shell command")
+    cacert = f" --cacert {ca_file}" if ca_file else ""
+    ca_flag = f" --ca-file {ca_file}" if ca_file else ""
+    return "\n".join(
+        [
+            "f=$(mktemp) \\",
+            f'  && curl -fsSL{cacert} "{server_url}/agent/install.sh" -o "$f" \\',
+            '  && less "$f" \\',
+            (
+                f'  && sudo bash "$f" --server "{server_url}"{ca_flag}'
+                f' --expect-sha256 "{sha256}"; rm -f "$f"'
+            ),
+        ]
+    )
+
+
 def agent_setup(request: HttpRequest, host: Host, token: str) -> dict:
     """Context for the "shown once" token block: the install command and the token.
 
@@ -67,15 +105,11 @@ def agent_setup(request: HttpRequest, host: Host, token: str) -> dict:
         server_url = request.build_absolute_uri("/").rstrip("/")
     # The token is NOT in the command: install.sh asks for it with hidden input, so it
     # never lands in shell history or the process list.
-    install_command = (
-        f"curl -fsSL {server_url}/agent/install.sh | sudo bash -s -- --server {server_url}"
-    )
+    package_sha256 = agent_package().sha256
+    install_command = install_snippet(server_url, package_sha256)
     # The same with Caddy's own CA (`tls internal`): curl and the agent trust exactly
     # that root certificate, which the user copies to the host first.
-    install_command_ca = (
-        f"curl -fsSL --cacert {CA_FILE_NAME} {server_url}/agent/install.sh"
-        f" | sudo bash -s -- --server {server_url} --ca-file {CA_FILE_NAME}"
-    )
+    install_command_ca = install_snippet(server_url, package_sha256, ca_file=CA_FILE_NAME)
     # Run on the CronRack server, in the folder with docker-compose.yml.
     # -T: no terminal, so the file gets plain \n line endings.
     ca_command = f"docker compose exec -T caddy cat {CADDY_ROOT_CA} > {CA_FILE_NAME}"
@@ -93,6 +127,7 @@ def agent_setup(request: HttpRequest, host: Host, token: str) -> dict:
         "server_url": server_url,
         "install_command": install_command,
         "install_command_ca": install_command_ca,
+        "package_sha256": package_sha256,
         "ca_command": ca_command,
         "ca_file_name": CA_FILE_NAME,
         "token": token,

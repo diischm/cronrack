@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import html as html_lib
 import io
 import os
 import subprocess
@@ -15,6 +16,7 @@ from django.test import Client
 from agents import package
 
 from .rotate import post_rotate
+from .test_install_snippet import install_snippet
 
 pytestmark = pytest.mark.django_db
 
@@ -143,7 +145,7 @@ def test_rotated_token_page_shows_command_and_token(alice_client, host):
     response = post_rotate(alice_client, host.pk)
     html = response.content.decode()
 
-    assert "curl -fsSL http://testserver/agent/install.sh | sudo bash -s --" in html
+    assert install_snippet("http://testserver") in html_lib.unescape(html)
     # The manual fallback names the server but leaves the token out (it is shown once, above).
     assert 'server_url = "http://testserver"' in html
     assert 'id="agent-token"' in html

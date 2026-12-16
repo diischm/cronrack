@@ -14,6 +14,7 @@ from typing import Any
 
 from rules.base import RED, YELLOW, Finding, Rule, RuleContext
 from rules.base import ago as _ago
+from rules.docker_status import exited_with_error
 from rules.k8s import CLUSTER_RULES, HELM_CLI_RULE
 from rules.network import NETWORK_RULES
 from rules.resources import RESOURCE_RULES
@@ -220,12 +221,12 @@ _ALL_RULES = (
         title="Container exited with an error",
         category="docker",
         default_severity=RED,
-        check=_container_check(
-            lambda c: c["exit_code"] not in (0, None), "{name} exited with code {exit_code}"
-        ),
+        check=_container_check(exited_with_error, "{name} exited with code {exit_code}"),
         why=(
-            "The container stopped with a non-zero exit code, which means it failed rather "
-            "than finishing normally. Its last log lines usually say why."
+            "The container stopped in the last 24 hours with a non-zero exit code, which "
+            "means it failed rather than finishing normally. A normal stop (exit 0, 130 or "
+            "143) or an exit older than 24 hours doesn't count. Its last log lines usually "
+            "say why."
         ),
         fix_template=DOCKER_LOGS_FIX,
     ),

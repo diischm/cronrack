@@ -4,6 +4,9 @@ pip-audit
 pytest
 pytest-django==4.14.0
 pytest-asyncio==1.4.0
+# Read by server/tests/test_k8s_rbac_manifest.py. Pinned here so the guard doesn't depend
+# on bandit happening to pull it in.
+PyYAML==6.0.3
 -r server/requirements.txt
 # The agent's library, same exact version as agent/requirements.txt. Not "-r" that file:
 # its hashes would switch pip into hash-checking mode for every package here.

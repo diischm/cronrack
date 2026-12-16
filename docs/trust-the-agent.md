@@ -191,6 +191,112 @@ SSH keys of any kind, logs (no `journalctl`, no container logs), shell history, 
 `/home` and `/root` (they are hidden from it). Reports hold summaries and counts: package
 counts, unit and container names and states, disk percentages, metric numbers.
 
+## Kubernetes: what the token can do
+
+Only with the opt-in cluster view (`--k8s-cluster-view`, on one node). The agent then uses
+its own ServiceAccount token, never the admin kubeconfig. This is what Kubernetes itself
+says that token may do (`kubectl auth can-i --list`, run with the token alone):
+
+```text
+Resources                                       Non-Resource URLs     Resource Names  Verbs
+selfsubjectreviews.authentication.k8s.io        []                    []              [create]
+selfsubjectaccessreviews.authorization.k8s.io   []                    []              [create]
+selfsubjectrulesreviews.authorization.k8s.io    []                    []              [create]
+                                                [/api /apis /healthz /livez /readyz /version /openapi /.well-known/openid-configuration /openid/v1/jwks …]  [get]
+namespaces                                      []                    [kube-system]   [get]
+events                                          []                    []              [list]
+nodes                                           []                    []              [list]
+persistentvolumeclaims                          []                    []              [list]
+pods                                            []                    []              [list]
+daemonsets.apps                                 []                    []              [list]
+deployments.apps                                []                    []              [list]
+statefulsets.apps                               []                    []              [list]
+applications.argoproj.io                        []                    []              [list]
+helmcharts.helm.cattle.io                       []                    []              [list]
+nodes.metrics.k8s.io                            []                    []              [list]
+```
+
+In plain words:
+
+- **It can list** events, nodes, persistent volume claims, pods, daemonsets, deployments,
+  statefulsets, Argo CD applications, k3s HelmCharts and node metrics, and **get** one
+  object: the `kube-system` namespace (its UID identifies the cluster).
+- **It cannot** get or watch any of them one by one, read Secrets or ConfigMaps, read pod
+  logs, exec or attach into a pod, create tokens, or create, update, patch or delete
+  anything.
+- **The first four rows aren't CronRack's.** The three `selfsubject…` rows ("who am I"
+  (Kubernetes 1.28 and newer),
+  "may I do X", "what may I do") and the non-resource URLs (API discovery, `/version`,
+  health checks, the public OIDC keys) come from Kubernetes' default roles
+  (`system:basic-user`, `system:discovery`, `system:public-info-viewer`), which every
+  authenticated identity gets. CronRack's own rules start at `namespaces`.
+
+The rules come from the reference manifest
+[`deploy/k8s/cronrack-agent-rbac.yaml`](../deploy/k8s/cronrack-agent-rbac.yaml), which you
+apply yourself. A guard test
+([`server/tests/test_k8s_rbac_manifest.py`](../server/tests/test_k8s_rbac_manifest.py))
+fails if it ever names Secrets, ConfigMaps, `pods/exec` or any verb other than `list`
+(plus `get` on the `kube-system` namespace).
+
+**An honest caveat: a list returns whole objects.** Kubernetes RBAC can't hand out "status
+fields only". Listing pods returns their full spec, Argo CD applications return their
+source (including inline Helm values), and k3s HelmCharts return `valuesContent`. So a
+secret written **inline** (an env `value:` in a pod spec, a password in inline Helm values
+or in `valuesContent`) is readable by this token. Keep secrets out of reach with
+Kubernetes Secrets: `valueFrom.secretKeyRef` / `envFrom.secretRef` in pods, and Secret-backed
+values for Helm and Argo CD. The token can't read Secrets.
+
+The agent itself keeps only status fields and throws the specs away. Every parser in
+[`agent/kube_cluster.py`](../agent/kube_cluster.py) copies fields from a fixed list:
+`parse_pods()` takes the pod's place, phase, readiness, restarts and termination reason,
+never `env`; `parse_argo_apps()` takes sync and health state, never `spec.source`;
+`parse_helmcharts()` takes name, namespace and chart name, never `valuesContent`, `set` or
+`repo`. The tests in [`agent/tests/test_kube_cluster.py`](../agent/tests/test_kube_cluster.py)
+plant secret-looking strings in exactly those places and prove none reaches the report.
+Still, treat the token as sensitive: it sits in `/etc/cronrack/k8s-token`
+(`root:cronrack`, mode `0640`).
+
+### Verify it yourself
+
+On the cluster-view node, ask Kubernetes what the agent's token may do, using **only that
+token**:
+
+```bash
+sudo kubectl --kubeconfig=/dev/null \
+  --server=https://127.0.0.1:6443 \
+  --certificate-authority=/etc/cronrack/k8s-ca.crt \
+  --token="$(sudo cat /etc/cronrack/k8s-token)" \
+  auth can-i --list
+```
+
+(Use the `api_server` from the `[kubernetes]` section of `/etc/cronrack/agent.toml` if it
+isn't the default.) The output must match the table above. Two checks that **must** answer
+`no`:
+
+```bash
+sudo kubectl --kubeconfig=/dev/null --server=https://127.0.0.1:6443 \
+  --certificate-authority=/etc/cronrack/k8s-ca.crt \
+  --token="$(sudo cat /etc/cronrack/k8s-token)" \
+  auth can-i get secrets --all-namespaces
+sudo kubectl --kubeconfig=/dev/null --server=https://127.0.0.1:6443 \
+  --certificate-authority=/etc/cronrack/k8s-ca.crt \
+  --token="$(sudo cat /etc/cronrack/k8s-token)" \
+  auth can-i create pods --subresource=exec --all-namespaces
+```
+
+**Why `--kubeconfig=/dev/null` matters.** Without it, kubectl also loads a kubeconfig file
+(`$KUBECONFIG` or `~/.kube/config`; on a k3s server, root's is the admin config). The
+admin credentials from that file get merged in with the token, and the answer looks like
+cluster-admin: every resource, every verb. That is the mistake we made ourselves while
+writing this page. With `/dev/null` there is no config to merge, so the token on the
+command line is the only identity, and you see what the agent really can do.
+
+The token is on the command line, so for that moment other users on the host can see it
+in the process list (`ps`). Run this on a node where only admins have a shell. (Shell
+history keeps the `$(sudo cat …)` text, not the token.) `--as=system:serviceaccount:…` (as in
+[kubernetes-monitoring.md](kubernetes-monitoring.md#5-checking-that-it-works)) avoids that
+but asks as your admin account, which checks the rules, not the token.
+
 ## Network: one outgoing TLS connection
 
 - It connects out to `server_url` from its config (`wss://.../ws/agent/`) and keeps that one
@@ -274,17 +380,31 @@ Check it: `systemctl show cronrack-agent -p IPAddressDeny -p IPAddressAllow`.
 
 ## Installing it the verifiable way
 
-Don't pipe it into a shell. Download it, read it, check the package, then run it:
+Don't pipe it into a shell: then you can't read it, and a download cut off half-way runs
+half a script. CronRack's install command (on the Add host page and in every doc) always
+downloads to a private temporary file, opens it in `less` for you to read, and only then
+runs it with the package hash:
 
 ```bash
-curl -fsSLO https://SERVER/agent/install.sh
-less install.sh
+SERVER=https://SERVER
+HASH=<the agent package SHA-256>
+f=$(mktemp) \
+  && curl -fsSL "$SERVER/agent/install.sh" -o "$f" \
+  && less "$f" \
+  && sudo bash "$f" --server "$SERVER" --expect-sha256 "$HASH"; rm -f "$f"
 ```
 
 `install.sh` downloads the agent package from your server and checks it against the server's
 `.sha256`. That only proves the download is complete, because both come from the same server.
-To check the package against something the server doesn't control, build its hash yourself
-from the source. The package is built byte for byte the same way on any machine:
+The Add host page shows the hash **your server reports**, and its command passes that hash
+to `--expect-sha256`. That pins the install to what you saw on the page, but a compromised
+server could show a matching hash for a changed package. To check the package against
+something the server doesn't control, use one of these two:
+
+- **The GitHub release.** Each release from v0.1.0 lists the agent package SHA-256 in its
+  notes ([releases](https://github.com/diischm/cronrack/releases)). Compare it with the hash
+  on the page, or use it as `HASH`.
+- **Build it from source.** The package is built byte for byte the same way on any machine:
 
 ```bash
 git clone https://github.com/diischm/cronrack && cd cronrack
@@ -292,11 +412,8 @@ git checkout <the version your server runs>
 python3 scripts/agent-package-sha256.py        # first line: the package's SHA-256
 ```
 
-Then install with that hash. Anything else is refused before it is unpacked:
-
-```bash
-sudo bash install.sh --server https://SERVER --expect-sha256 <hash>
-```
+Then install with that hash as `HASH` in the command above. Anything else is refused
+before it is unpacked.
 
 Before changing anything, `install.sh` prints what it will do (user, files, Docker, egress lock,
 service) and asks `Continue? [Y/n]`. For scripts and Ansible, `--yes` skips that question.
@@ -347,7 +464,7 @@ What can they do to a host running the agent?
 what the server serves. A compromised server could hand out a modified installer or package,
 and you would run it with root rights at your next install or upgrade. That's why the install
 section above says to read `install.sh` before running it and to pass `--expect-sha256` with a
-hash built from the source. With `--expect-sha256`, a package the attacker changed is refused.
+hash from the GitHub release or built from the source, not the one the server shows. With `--expect-sha256`, a package the attacker changed is refused.
 Read install.sh itself before you run it: no checksum can vouch for a script the server hands
 you.
 

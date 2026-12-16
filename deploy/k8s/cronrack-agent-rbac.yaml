@@ -1,0 +1,58 @@
+# CronRack agent: read-only access for the Kubernetes cluster view.
+#
+# A reviewed reference that you apply yourself; the installer never applies it:
+#   kubectl create namespace monitoring   # or change "monitoring" below to your namespace
+#   kubectl apply -f cronrack-agent-rbac.yaml
+#   kubectl create token cronrack-agent -n monitoring --duration=8760h
+#
+# Exactly what the agent needs, nothing more: `list` on the objects below, and `get` on the
+# kube-system namespace only (its UID identifies the cluster). No secrets, no configmaps, no
+# pods/exec or pods/log, no watch, no write verb, no wildcard. A guard test
+# (server/tests/test_k8s_rbac_manifest.py) fails if any of that changes.
+# What this token can and can't see: docs/trust-the-agent.md, "Kubernetes: what the token can do".
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cronrack-agent
+  namespace: monitoring
+# The agent runs on the host, not in a pod; no pod should get this token mounted.
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cronrack-agent-read
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events", "nodes", "persistentvolumeclaims", "pods"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets", "deployments", "statefulsets"]
+    verbs: ["list"]
+  # Optional APIs: if one isn't installed, the agent reports "not installed".
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["list"]
+  - apiGroups: ["helm.cattle.io"]
+    resources: ["helmcharts"]
+    verbs: ["list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cronrack-agent-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cronrack-agent-read
+subjects:
+  - kind: ServiceAccount
+    name: cronrack-agent
+    namespace: monitoring

@@ -177,7 +177,7 @@ def test_step_two_page_has_install_caddy_and_connect_parts(alice_client: Client)
     )
     # Command and token: two code wells, each with its own Copy key.
     assert 'aria-controls="install-command">Copy command</button>' in raw
-    assert '<pre class="code code--wrap" id="install-command">curl -fsSL ' in raw
+    assert '<pre class="code code--wrap" id="install-command">f=$(mktemp) \\\n' in raw
     # Caddy variant behind a disclosure key (open without JS, closed by disclosure.js).
     assert (
         'class="btn btn--sm show-more js-disclosure" aria-controls="install-caddy" aria-expanded="true" hidden'

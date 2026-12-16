@@ -114,6 +114,11 @@ def test_presets_are_ordered_quiet_to_everything(rule_id):
     assert d["everything"] == ALERT
 
 
+def test_exited_rule_description_mentions_the_24_hour_window():
+    spec = SPECS["docker.container_exited_error"]
+    assert spec.description == "A container crashed in the last 24 hours"
+
+
 def test_quiet_keeps_broken_things_and_drops_the_noise():
     assert SPECS["systemd.unit_failed"].defaults["quiet"] == ALERT
     assert SPECS["docker.container_exited_error"].defaults["quiet"] == ALERT
