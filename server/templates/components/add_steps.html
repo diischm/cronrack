@@ -3,7 +3,7 @@
   Step header for Add host (handoff 5.5): 1 Name, 2 Install, 3 Connect.
   Usage: {% include "components/add_steps.html" with current=1 %}
   Steps before `current` are done (a check icon instead of the number, "Done"), `current`
-  is highlighted (orange number, aria-current="step", "Now"), later ones say "Next".
+  is highlighted (text-colour number, aria-current="step", "Now"), later ones say "Next".
   Every state is said in words too, never by colour alone. Each number sits in a recessed
   well. add-host.js marks steps 2 and 3 done when the agent connects (it swaps the hidden
   attribute on the number and the check, and sets the state word with textContent).

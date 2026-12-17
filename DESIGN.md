@@ -22,6 +22,7 @@ colors:
   dark-yellow: "#e8b13c"
   brand-orange: "#e4581c"
   brand-orange-dark: "#f26b2e"
+  primary-orange: "#f47b20"
 typography:
   overview-answer:
     fontFamily: "Inter, system-ui, -apple-system, Segoe UI, sans-serif"
@@ -71,8 +72,12 @@ There is one skin, **Console**, with Light, Dark and System themes (Settings > A
   (panels) at most.
 - Status is always a word ("Needs you", "Heads up", "OK", "Offline", "Waiting"). Colour only for
   red and yellow. OK, offline and waiting stay grey.
-- Orange is the logo and the focus ring. Chosen / on states (primary key, checked box, switch on,
-  current tab) are ink (`--key`), not orange.
+- Orange has four jobs: the logo bars, the focus ring, the current nav item's underline and the
+  primary key (orange fill, ink text). The current nav item is also bold and full text colour,
+  so the orange is never the only cue; in forced colours only it keeps an underline. Other chosen / on states (checked box, switch on, tabs
+  inside a page) are ink (`--key`), not orange.
+- Status is never the fill of a key. Red and yellow are a word, a 3px row edge, a meter bar or a
+  chart mark, so the orange primary key, the only orange fill, can't read as a status.
 - Numbers are tabular. Sparklines and meter fills are neutral grey (`--spark`); they turn red or
   yellow only when the server says that rule's limit is passed.
 - Motion is minimal (key and chevron transitions, the toast fade) and all of it goes off with
@@ -88,8 +93,13 @@ components and pages use tokens only (a test fails on a hex or rgb() value there
   at least 3:1).
 - `--text`, `--text-muted`, `--text-faint`: all at least 4.5:1 on every ground in both themes.
 - `--red`, `--yellow`: status only, at least 4.5:1 as text.
-- `--brand` (logo), `--focus` (the 2px focus ring, at least 3:1).
-- `--key` / `--on-key`: the primary key and every "on" state.
+- `--brand` (logo bars, the current nav item's 2px underline; at least 3:1 on every ground),
+  `--focus` (the 2px focus ring, at least 3:1).
+- `--primary` / `--on-primary`: the primary key. `#f47b20` in both themes with ink text (6.6:1
+  light, 7.1:1 dark, still 4.5:1 at the hover fade). CIEDE2000 at least 15 from `--red` and
+  `--yellow` in both themes (27.8 / 25.6 light, 17.8 / 20.4 dark). White text on orange is not
+  allowed: it needs a darker orange that drifts toward red.
+- `--key` / `--on-key`: every other "on" state (checked box, switch on).
 
 ## Typography
 
@@ -146,6 +156,7 @@ you" / "All good") at 20px; every other overview section has a visually hidden `
 - **Don't** add status dots, LEDs, lamps or glows.
 - **Don't** put visible section titles on the overview.
 - **Don't** put pills behind labels.
-- **Don't** use orange for status or for "on" states.
+- **Don't** use orange for status or for "on" states, beyond the primary key and the current nav
+  item's underline. Don't fill a key with red or yellow.
 - **Don't** use emoji; use inline SVG line icons.
 - **Don't** write inline `style=""`, `<script>` or `on*=` handlers (strict CSP).

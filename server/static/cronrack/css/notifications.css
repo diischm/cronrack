@@ -4,7 +4,7 @@
 
    Calm: no dots, nothing that shines, no colours of its own. Every colour is a tokens.css
    token, mapped once below to --n-* names. The active "Alert" choice, the ✓ of the active
-   preset and switches that are on use --accent (ink, like the primary key).
+   preset and switches that are on use --accent (ink, like checked boxes elsewhere).
    Class names: .notify-<block>__<part>, modifiers .is-open / .is-dim / --<variant>. */
 
 .notify {
@@ -71,7 +71,7 @@
 .notify-input { min-height: 44px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--n-text); border-radius: var(--n-radius); }
 .notify-range { width: 120px; height: 44px; margin: 0; accent-color: var(--n-accent); }
 
-/* The house switch, sized for a row and orange when on (on this page only). */
+/* The house switch, sized for a row and ink when on. */
 .notify-switch { width: auto; flex: 0 0 auto; }
 .notify-switch .switch__input:checked + .switch__track { background: var(--n-accent); }
 
