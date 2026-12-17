@@ -1,18 +1,44 @@
 name: PR Bouncer Commands
 
+# /accept-risk and /false-positive in a pull request comment turn the pr-bouncer-analysis
+# status green, with the reason in a reply. Only for people with access to this repo.
+
 on:
   issue_comment:
     types: [created]
 
+permissions:
+  contents: read
+
 jobs:
   commands:
+    name: Commands
     if: >
       github.event.issue.pull_request &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+      (contains(github.event.comment.body, '/accept-risk') ||
+      contains(github.event.comment.body, '/false-positive'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
-      issues: write
       statuses: write
-    # Same pinned commit as security-review.yml
-    uses: BeyondMachines/pr-bouncer/.github/workflows/pr-commands.yml@e26494a0e76aa1ca0641f877e1b14eb83948a26c
+    steps:
+      # Same pinned commit as security-review.yml. Nothing from the pull request is checked out.
+      - name: Get PR Bouncer's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: BeyondMachines/pr-bouncer
+          ref: f5b23a33c60a10168ca78e445a08f410f146a56f  # main as of 2026-11-08
+          path: .pr-bouncer
+          persist-credentials: false
+
+      - name: Process the command
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: python3 .pr-bouncer/scripts/process_command.py
