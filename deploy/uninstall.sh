@@ -13,6 +13,7 @@
 #   cronrack-agent.service, cronrack-docker-proxy.socket and .service (stopped, disabled,
 #   unit files deleted), CronRack's drop-ins in cronrack-agent.service.d/ (egress lock, an
 #   old docker-group drop-in; drop-ins you added yourself are kept), /opt/cronrack-agent, /run/cronrack, the installer's lock file,
+#   the /usr/local/bin/cronrack-agent link (only if it points into /opt/cronrack-agent),
 #   the cronrack user and group, and (if you say so) /etc/cronrack.
 # CronRack keeps no files in /var. Delete the host on the server too (host settings).
 
@@ -30,6 +31,8 @@ DROPIN_DIR="$UNITS_DIR/$AGENT_UNIT.d"
 PREFIX=/opt/cronrack-agent
 RUN_DIR=/run/cronrack
 INSTALL_LOCK=/run/cronrack-agent-install.lock
+UPDATE_LOCK=/run/cronrack-agent-update.lock
+COMMAND_LINK=/usr/local/bin/cronrack-agent
 CONFIG_DIR=/etc/cronrack
 AGENT_USER=cronrack
 
@@ -96,7 +99,14 @@ if [ "${#REMOVED[@]}" -gt 0 ]; then
   systemctl reset-failed "$AGENT_UNIT" "$PROXY_SERVICE" "$PROXY_SOCKET" 2>/dev/null || true
 fi
 
-for path in "$PREFIX" "$RUN_DIR" "$INSTALL_LOCK"; do
+# The host command: only the link install.sh made. A file or a link to anywhere else is
+# someone else's and stays.
+if [ -L "$COMMAND_LINK" ] && [[ "$(readlink "$COMMAND_LINK")" == "$PREFIX/"* ]]; then
+  rm -f "$COMMAND_LINK"
+  removed "$COMMAND_LINK"
+fi
+
+for path in "$PREFIX" "$RUN_DIR" "$INSTALL_LOCK" "$UPDATE_LOCK"; do
   if [ -e "$path" ]; then
     rm -rf "$path"
     removed "$path"

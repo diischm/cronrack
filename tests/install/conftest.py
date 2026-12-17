@@ -39,6 +39,20 @@ K8S_TOKEN = "fakeheader0.fakepayload0.fakesignatur"
 
 NEXT_VERSION = "0.99.0"
 BROKEN_VERSION = "0.99.1"
+OLD_VERSION = "0.0.1"
+
+# The release each test package belongs to: the server answers it at /agent/release, and
+# `cronrack-agent update` looks up that release's hash on (the stand-in for) GitHub.
+RELEASES = {
+    "current": "v0.1.0",
+    "next": "v0.2.0",
+    "broken": "v0.2.1",
+    "old": "v0.0.9",
+    # The same agent version as "next" but an older release with other bytes (say, an
+    # install.sh that a later release fixed): refused as a downgrade once v0.2.0 is in.
+    "sibling": "v0.1.5",
+}
+GITHUB_DOWNLOADS = "/srv/github/diischm/cronrack/releases/download"
 
 
 def _docker(*args: str, timeout: int = 120, check: bool = True, **kwargs):
@@ -78,7 +92,14 @@ def docker_ready() -> None:
 @pytest.fixture(scope="session")
 def image(docker_ready, tmp_path_factory) -> str:
     context = tmp_path_factory.mktemp("image")
-    for name in ("Dockerfile", "fake_systemctl.sh", "entrypoint.sh", "serve.py"):
+    for name in (
+        "Dockerfile",
+        "fake_systemctl.sh",
+        "fake_journalctl.sh",
+        "entrypoint.sh",
+        "serve.py",
+        "pty_type.py",
+    ):
         shutil.copy(HERE / name, context / name)
     shutil.copy(REPO_ROOT / "agent" / "requirements.txt", context / "requirements.txt")
     tag = f"{PREFIX}:{uuid.uuid4().hex[:12]}"
@@ -129,12 +150,17 @@ class Packages:
     current_version: str
     next_version: str = NEXT_VERSION
     broken_version: str = BROKEN_VERSION
+    old_version: str = OLD_VERSION
+    releases: tuple[tuple[str, str], ...] = tuple(RELEASES.items())
+
+    def release(self, name: str) -> str:
+        return dict(self.releases)[name]
 
 
 @pytest.fixture(scope="session")
 def packages(tmp_path_factory) -> Packages:
     """current = the repo's agent; next = a newer version; broken = a newer version
-    that crashes on start (for the rollback)."""
+    that crashes on start (for the rollback); old = an older version (for downgrades)."""
     current = package.build_package().data
     with tarfile.open(fileobj=io.BytesIO(current), mode="r:gz") as tar:
         init = tar.extractfile("agent/__init__.py").read().decode()
@@ -147,6 +173,12 @@ def packages(tmp_path_factory) -> Packages:
             BROKEN_VERSION,
             {"agent/__main__.py": lambda main: b'raise SystemExit("broken on purpose")\n' + main},
         ),
+        "old": _with_version(current, OLD_VERSION),
+        "sibling": _with_version(
+            current,
+            NEXT_VERSION,
+            {"deploy/uninstall.sh": UNINSTALL_SH.read_bytes() + b"# an older release\n"},
+        ),
     }
     root = tmp_path_factory.mktemp("pkgs")
     sums = {}
@@ -158,8 +190,9 @@ def packages(tmp_path_factory) -> Packages:
         (download / "cronrack-agent.tar.gz.sha256").write_text(
             f"{sums[name]}  cronrack-agent.tar.gz\n"
         )
-        # Served like the real server's /agent/uninstall.sh.
+        # Served like the real server's /agent/uninstall.sh and /agent/release.
         shutil.copy(UNINSTALL_SH, root / name / "agent" / "uninstall.sh")
+        (root / name / "agent" / "release").write_text(f"{RELEASES[name]}\n")
     # The container's root reads these through a bind mount.
     for path in [root, *root.rglob("*")]:
         path.chmod(0o755 if path.is_dir() else 0o644)
@@ -213,6 +246,26 @@ class Box:
 
     def use_package(self, name: str) -> None:
         self.ok(f"ln -sfn /pkgs/{name} /srv/www")
+
+    def publish(self, tag: str, sha256: str) -> None:
+        """Put a release's cronrack-agent.tar.gz.sha256 on the stand-in for GitHub."""
+        directory = f"{GITHUB_DOWNLOADS}/{tag}"
+        self.ok(
+            f"mkdir -p {shlex.quote(directory)} && printf '%s  cronrack-agent.tar.gz\\n' "
+            f"{shlex.quote(sha256)} >{shlex.quote(directory)}/cronrack-agent.tar.gz.sha256"
+        )
+
+    def agent_cmd(self, args: str, *, user: str = "root") -> Result:
+        """The installed `cronrack-agent` command, in a new session with no terminal."""
+        command = f"cronrack-agent {args}"
+        if user != "root":
+            command = f"runuser -u {shlex.quote(user)} -- {command}"
+        return self.sh(f"setsid -w {command} <&-")
+
+    def journal(self, *lines: str) -> None:
+        """Lines the agent "logged" (the fake journalctl prints them)."""
+        text = "".join(f"{line}\n" for line in lines)
+        self.sh("cat >/var/log/fake-journal.log", stdin=text)
 
     def systemctl_calls(self) -> list[str]:
         return self.ok("cat /var/log/fake-systemctl.log 2>/dev/null || true").splitlines()
@@ -282,13 +335,17 @@ def box(image, packages):
     )
     try:
         container = Box(name)
+        # The token the stand-in server's /agent/release accepts (serve.py).
+        assert container.sh("cat >/srv/expected-token", stdin=TOKEN).code == 0
         # Wait until both package servers answer.
         container.ok(
             "for i in $(seq 50); do"
             " curl -fs -o /dev/null http://127.0.0.1:8000/agent/download/cronrack-agent.tar.gz"
             " && curl -fs -o /dev/null --cacert /srv/tls/ca.crt"
             " https://localhost/agent/download/cronrack-agent.tar.gz"
-            " && curl -fs -o /dev/null https://pypi.org/simple/websockets/ && exit 0;"
+            " && curl -fs -o /dev/null https://pypi.org/simple/websockets/"
+            # No -f: the stand-in has no page at "/"; this only waits for its TLS.
+            " && curl -s -o /dev/null https://github.com/ && exit 0;"
             " sleep 0.1; done; exit 1"
         )
         yield container

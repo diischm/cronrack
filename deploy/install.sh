@@ -29,6 +29,8 @@
 #      read-only Docker proxy (cronrack-docker-proxy.socket/.service): the agent is never
 #      added to the docker group (that group is root-equivalent). Default: no, or "keep".
 #   6. installs and starts the cronrack-agent systemd service (sandboxed, see the unit file)
+#   7. links /usr/local/bin/cronrack-agent to the host command in the package (update,
+#      doctor, status, set-token, uninstall; see deploy/cronrack-agent)
 #
 # Egress lock (optional; only without --network checks):
 #   --egress-lock          the agent may only reach the server's addresses (resolved now),
@@ -66,8 +68,14 @@
 #   --no-metrics           don't collect them ([metrics] enabled = false)
 #   --metrics              collect them again ([metrics] enabled = true)
 #
-# Upgrade an installed agent: asks nothing, needs no terminal (safe for scripts and
-# Ansible) and keeps every setting. The usage text lists the exit codes.
+# Upgrade an installed agent (agent 0.6.0 and later): one command, which checks the package
+# against the hash published with the server's release on GitHub and then runs the
+# install.sh from inside that verified package with --upgrade:
+#
+#   sudo cronrack-agent update
+#
+# An older agent, without that command: --upgrade asks nothing, needs no terminal (safe for
+# scripts and Ansible) and keeps every setting. The usage text lists the exit codes.
 #
 #   sudo curl -fsSLO --cacert /etc/cronrack/ca.crt https://SERVER/agent/install.sh
 #   sudo bash install.sh --server https://SERVER --upgrade [--expect-sha256 HASH]
@@ -110,6 +118,7 @@ MAX_NETWORK_BEFORE=2
 MAX_NETWORK_HOPS=2
 UNIT_NAME=cronrack-agent.service
 UNIT_FILE="/etc/systemd/system/$UNIT_NAME"
+COMMAND_LINK=/usr/local/bin/cronrack-agent
 DROPIN_DIR="/etc/systemd/system/$UNIT_NAME.d"
 # Before agent 0.5.0, Docker access was this drop-in (SupplementaryGroups=docker). It is
 # removed on every run now: the read-only proxy below replaces it.
@@ -184,7 +193,7 @@ Usage: install.sh --server https://SERVER [--ca-file PATH] [--new-token]
                   [--no-metrics | --metrics] [--egress-lock | --no-egress-lock]
                   [--expect-sha256 HASH] [--yes]
        install.sh --server https://SERVER --upgrade [--server-change] [--ca-file PATH]
-                  [--expect-sha256 HASH]
+                  [--expect-sha256 HASH | --package-file PATH --expect-sha256 HASH]
        install.sh --uninstall [--purge]
 
   --server URL     Base URL of your CronRack server, e.g. https://cronrack.lan
@@ -239,6 +248,14 @@ Usage: install.sh --server https://SERVER [--ca-file PATH] [--new-token]
                    (from an older installer) gets metrics, which are on by default.
                    Not combinable with --new-token, --k8s*, --network*, --no-metrics,
                    --metrics, --uninstall.
+  --package-file PATH
+                   With --upgrade: install this local agent package instead of downloading
+                   one. Needs --expect-sha256 (the file must match it). This is what
+                   `cronrack-agent update` runs, with a package it has already checked
+                   against the release's hash on GitHub.
+  --release TAG    With --package-file: the release the package was checked against;
+                   recorded in INSTALLED (release=), so `cronrack-agent update` can refuse
+                   an older release later.
   --server-change  With --upgrade: allow --server to differ from server_url in
                    /etc/cronrack/agent.toml, and update it. Without it a different
                    server is refused, so an upgrade never moves an agent silently.
@@ -248,7 +265,9 @@ Usage: install.sh --server https://SERVER [--ca-file PATH] [--new-token]
                    before deleting /etc/cronrack (kept without a terminal).
   --purge          With --uninstall: also delete /etc/cronrack (the token) without asking.
 
-Upgrade, trusting the CA the agent already uses (sudo curl: only root can read it):
+Upgrade (agent 0.6.0 and later): sudo cronrack-agent update
+
+Upgrade an older agent, trusting the CA it already uses (sudo curl: only root can read it):
   sudo curl -fsSLO --cacert /etc/cronrack/ca.crt https://SERVER/agent/install.sh
   sudo bash install.sh --server https://SERVER --upgrade
 No /etc/cronrack/ca.crt (the server has a publicly trusted certificate)? Leave out
@@ -267,7 +286,8 @@ Exit codes:
      was changed or started; see systemctl status cronrack-agent)
 
 /opt/cronrack-agent/INSTALLED records what is installed (key=value lines, no secrets):
-  format=1, version, sha256 (of the package), server_host, installed_at (UTC)
+  format=1, version, sha256 (of the package), server_host, installed_at (UTC), and
+  release (the release tag, when cronrack-agent update installed it)
 USAGE
 }
 
@@ -291,6 +311,8 @@ YES=0
 EXPECT_SHA256=""
 EXPECT_GIVEN=0
 EGRESS=""  # "", "on" or "off": --egress-lock / --no-egress-lock; "" keeps the current one
+PACKAGE_FILE=""  # --package-file: a local package instead of a download (--upgrade only)
+RELEASE=""  # --release: the release tag the package belongs to (with --package-file only)
 PURGE=0
 SETTING_FLAGS=()  # options that change settings: refused together with --upgrade
 while [ $# -gt 0 ]; do
@@ -327,6 +349,10 @@ while [ $# -gt 0 ]; do
       EGRESS=off; SETTING_FLAGS+=(--no-egress-lock); shift ;;
     --expect-sha256) [ $# -ge 2 ] || die_usage "--expect-sha256 needs a SHA-256"; EXPECT_GIVEN=1; EXPECT_SHA256="$2"; shift 2 ;;
     --expect-sha256=*) EXPECT_GIVEN=1; EXPECT_SHA256="${1#--expect-sha256=}"; shift ;;
+    --package-file) [ $# -ge 2 ] || die_usage "--package-file needs a path"; PACKAGE_FILE="$2"; shift 2 ;;
+    --package-file=*) PACKAGE_FILE="${1#--package-file=}"; shift ;;
+    --release) [ $# -ge 2 ] || die_usage "--release needs a tag"; RELEASE="$2"; shift 2 ;;
+    --release=*) RELEASE="${1#--release=}"; shift ;;
     --yes|-y) YES=1; shift ;;
     --purge) PURGE=1; shift ;;
     --uninstall) UNINSTALL=1; SETTING_FLAGS+=(--uninstall); shift ;;
@@ -342,6 +368,17 @@ if [ "$UPGRADE" -eq 1 ] && [ "${#SETTING_FLAGS[@]}" -gt 0 ]; then
 fi
 if [ "$SERVER_CHANGE" -eq 1 ] && [ "$UPGRADE" -eq 0 ]; then
   die_usage "--server-change only works with --upgrade (a normal re-run always updates server_url)"
+fi
+if [ -n "$PACKAGE_FILE" ]; then
+  [ "$UPGRADE" -eq 1 ] || die_usage "--package-file only works with --upgrade"
+  [ "$EXPECT_GIVEN" -eq 1 ] || die_usage "--package-file needs --expect-sha256: a local file is only installed if it matches a hash you trust"
+  if [ ! -f "$PACKAGE_FILE" ] || [ ! -r "$PACKAGE_FILE" ]; then
+    die_usage "--package-file: cannot read $PACKAGE_FILE"
+  fi
+fi
+if [ -n "$RELEASE" ]; then
+  [ -n "$PACKAGE_FILE" ] || die_usage "--release only works with --package-file"
+  [[ "$RELEASE" =~ ^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || die_usage "--release must be a tag like v1.2.3"
 fi
 if [ "$PURGE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
   die_usage "--purge only works with --uninstall"
@@ -790,7 +827,9 @@ show_plan() {
   if ! id -u "$AGENT_USER" >/dev/null 2>&1; then
     echo "  - create the system user $AGENT_USER (no login shell, no home, no sudo)"
   fi
-  if [ -n "$EXPECT_SHA256" ]; then
+  if [ -n "$PACKAGE_FILE" ]; then
+    echo "  - use the local package $PACKAGE_FILE and check it against --expect-sha256"
+  elif [ -n "$EXPECT_SHA256" ]; then
     echo "  - download the agent from $SERVER and check it against --expect-sha256"
   else
     echo "  - download the agent from $SERVER and check its SHA-256"
@@ -891,9 +930,17 @@ fetch() {  # fetch URL FILE
     || die "download failed: $1"
 }
 
-say "Downloading the agent from $SERVER"
-fetch "$SERVER/agent/download/cronrack-agent.tar.gz" "$TMP/cronrack-agent.tar.gz"
-fetch "$SERVER/agent/download/cronrack-agent.tar.gz.sha256" "$TMP/cronrack-agent.tar.gz.sha256"
+if [ -n "$PACKAGE_FILE" ]; then
+  # A local package (cronrack-agent update): nothing is downloaded. Copied first, so the
+  # file that is checked is the file that is unpacked.
+  say "Using the local package $PACKAGE_FILE"
+  cp "$PACKAGE_FILE" "$TMP/cronrack-agent.tar.gz" || die "cannot read $PACKAGE_FILE"
+  printf '%s  cronrack-agent.tar.gz\n' "$EXPECT_SHA256" >"$TMP/cronrack-agent.tar.gz.sha256"
+else
+  say "Downloading the agent from $SERVER"
+  fetch "$SERVER/agent/download/cronrack-agent.tar.gz" "$TMP/cronrack-agent.tar.gz"
+  fetch "$SERVER/agent/download/cronrack-agent.tar.gz.sha256" "$TMP/cronrack-agent.tar.gz.sha256"
+fi
 
 EXPECTED="$(awk 'NR==1 {print $1}' "$TMP/cronrack-agent.tar.gz.sha256")"
 [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || die "the .sha256 file from the server is malformed"
@@ -902,7 +949,9 @@ ACTUAL="$(sha256sum "$TMP/cronrack-agent.tar.gz" | awk '{print $1}')"
 if [ -n "$EXPECT_SHA256" ]; then
   # The server's .sha256 only proves the download wasn't cut off: it comes from the same
   # server. --expect-sha256 comes from somewhere else (your own checkout, a release page).
-  [ "$ACTUAL" = "$EXPECT_SHA256" ] || die "the downloaded package ($ACTUAL)
+  PACKAGE_KIND="downloaded"
+  if [ -n "$PACKAGE_FILE" ]; then PACKAGE_KIND="local"; fi
+  [ "$ACTUAL" = "$EXPECT_SHA256" ] || die "the $PACKAGE_KIND package ($ACTUAL)
        does not match --expect-sha256 $EXPECT_SHA256; nothing was installed.
        Check which version the server runs, or whether someone changed it."
   say "Checksum OK ($ACTUAL), matches --expect-sha256"
@@ -988,6 +1037,30 @@ mv "$STAGING" "$APP_DIR"
 # The service can't write to /opt (ProtectSystem=strict), so compile the .pyc files now.
 "$VENV_DIR/bin/python" -m compileall -q "$APP_DIR/agent" >/dev/null
 
+# link_command: /usr/local/bin/cronrack-agent -> the host command in the installed (verified)
+# package. It lives in app/, so a rollback takes it back too. A file or a link to anywhere
+# else at that path isn't ours: it is left alone.
+link_command() {
+  local target="$APP_DIR/deploy/cronrack-agent"
+  if [ ! -f "$target" ]; then
+    # An older package without the command: don't leave a link to nothing.
+    if [ -L "$COMMAND_LINK" ] && [ ! -e "$COMMAND_LINK" ]; then rm -f "$COMMAND_LINK"; fi
+    return 0
+  fi
+  chmod 0755 "$target"
+  if [ -L "$COMMAND_LINK" ] && [ "$(readlink "$COMMAND_LINK")" = "$target" ]; then
+    return 0
+  fi
+  if [ -e "$COMMAND_LINK" ] || [ -L "$COMMAND_LINK" ]; then
+    warn "$COMMAND_LINK exists and is not CronRack's; left as it is. Run $target instead."
+    return 0
+  fi
+  # Created only if missing: an existing directory keeps its owner and mode.
+  [ -d "$(dirname "$COMMAND_LINK")" ] || install -d -m 0755 -o root -g root "$(dirname "$COMMAND_LINK")"
+  ln -s "$target" "$COMMAND_LINK"
+}
+link_command
+
 # write_installed: $INSTALLED_FILE, root:root 0644, key=value lines, no secrets (only
 # the host of server_url, never the token). Written only once the new code runs (after
 # the stability check on --upgrade), so it never claims a version that didn't start,
@@ -1000,6 +1073,7 @@ write_installed() {
     printf 'format=1\n'
     printf 'version=%s\n' "$NEW_VERSION"
     printf 'sha256=%s\n' "$ACTUAL"
+    if [ -n "$RELEASE" ]; then printf 'release=%s\n' "$RELEASE"; fi
     printf 'server_host=%s\n' "$(url_host "$SERVER")"
     printf 'installed_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } >"$tmp" || { rm -f "$tmp"; die "cannot write $tmp"; }
@@ -1416,14 +1490,11 @@ if [ "$UPGRADE" -eq 0 ]; then
   echo "    Logs:    journalctl -u cronrack-agent -f"
   echo "    See what it sends: cd $APP_DIR && sudo -u $AGENT_USER ../venv/bin/python -m agent --dry-run --config $CONFIG_FILE"
   echo "    Sandbox: systemd-analyze security $UNIT_NAME"
-  if [ -f "$CA_DEST" ]; then
-    echo "    Upgrade: sudo curl -fsSLO --cacert $CA_DEST $SERVER/agent/install.sh"
-  else
-    echo "    Upgrade: curl -fsSLO $SERVER/agent/install.sh"
-  fi
-  echo "             sudo bash install.sh --server $SERVER --upgrade"
-  echo "             (read it first; asks nothing and keeps the token and every setting)"
-  echo "    Remove:  sudo bash install.sh --uninstall"
+  echo "    Check:   sudo cronrack-agent doctor"
+  echo "    Upgrade: sudo cronrack-agent update"
+  echo "             (checks the package against the release's hash on GitHub; asks nothing"
+  echo "             and keeps the token and every setting)"
+  echo "    Remove:  sudo cronrack-agent uninstall"
   if [ "$K8S_VIEW" -eq 1 ]; then
     echo "    Check the Kubernetes access:"
     echo "      cd $APP_DIR && sudo -u $AGENT_USER ../venv/bin/python -m agent --check-k8s --config $CONFIG_FILE"
@@ -1481,6 +1552,7 @@ if ! { rm -rf "$APP_DIR" && mv "$APP_PREV" "$APP_DIR"; }; then
   die_code "$EXIT_DOWN" "the rollback could not put $APP_PREV back: the agent is NOT running.
        See: journalctl -u cronrack-agent -n 50"
 fi
+link_command
 start_service "$APP_DIR"
 if wait_until_stable; then
   die_code "$EXIT_ROLLED_BACK" "upgrade failed, rolled back to $OLD_VERSION; see journalctl -u cronrack-agent -n 50

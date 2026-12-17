@@ -27,11 +27,15 @@ TARBALL_NAME = "cronrack-agent.tar.gz"
 # agent/tests/ (fixtures with real command output) is deliberately not listed.
 AGENT_FILE_PATTERNS = ("agent/*.py", "agent/requirements.txt")
 # The systemd units and uninstall.sh travel inside the checksummed tarball, so install.sh
-# never installs a service file it hasn't verified.
+# never installs a service file it hasn't verified. The host command (deploy/cronrack-agent)
+# and install.sh travel in it too: `cronrack-agent update` runs the install.sh from a
+# package whose hash GitHub vouches for, never the one the server serves on its own.
 EXTRA_FILES = (
+    "deploy/cronrack-agent",
     "deploy/cronrack-agent.service",
     "deploy/cronrack-docker-proxy.service",
     "deploy/cronrack-docker-proxy.socket",
+    "deploy/install.sh",
     "deploy/uninstall.sh",
 )
 

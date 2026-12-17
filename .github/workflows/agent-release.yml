@@ -1,0 +1,59 @@
+# Attach the agent package and its SHA-256 to a GitHub release.
+#
+# `sudo cronrack-agent update` on a host downloads the agent from its own CronRack server,
+# then checks it against cronrack-agent.tar.gz.sha256 from the release the server says it
+# runs. That file is the part a compromised server can't forge, so it is built here, from
+# the tagged source, the same way the server builds the package (byte for byte).
+#
+# Runs when a release is published (not on every tag push), and only uploads: an asset
+# that already exists is never replaced, so a published hash can't silently change.
+name: Agent release assets
+
+on:
+  release:
+    types: [published]
+
+# Nothing by default; the one job asks for exactly what it needs.
+permissions:
+  contents: read
+
+jobs:
+  attach:
+    name: Attach the agent package and its SHA-256
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # upload assets to this release; nothing else
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Validate the tag
+        run: |
+          [[ $TAG =~ ^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || { echo "::error::not a vX.Y.Z tag"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      # Built inside the server's own pinned base image, not with the runner's Python: gzip
+      # output depends on the zlib build, and the hash must be byte for byte what the
+      # server image builds (server/agents/package.py), or every host would refuse it.
+      - name: Build the package from the tagged source, in the server's base image
+        run: |
+          image="$(sed -n -E 's/^FROM (python:[^ ]+@sha256:[0-9a-f]{64})( .*)?$/\1/p' server/Dockerfile | tail -n 1)"
+          [[ -n $image ]] || { echo "::error::no pinned python base image in server/Dockerfile"; exit 1; }
+          mkdir -p dist
+          docker run --rm --network none -u "$(id -u):$(id -g)" \
+            -v "$PWD:/src:ro" -v "$PWD/dist:/dist" -w /src "$image" \
+            python3 -I scripts/ci/agent_release_assets.py "$TAG" /dist
+
+      # If this step fails half-way (one file uploaded), a re-run fails too, on purpose:
+      # delete the uploaded asset in the release page by hand, then re-run the job.
+      - name: Upload (never replaces an existing asset)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" dist/cronrack-agent.tar.gz dist/cronrack-agent.tar.gz.sha256 \
+            --repo "$GITHUB_REPOSITORY"
+          cat dist/cronrack-agent.tar.gz.sha256 >> "$GITHUB_STEP_SUMMARY"

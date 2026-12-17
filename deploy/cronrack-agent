@@ -1,0 +1,842 @@
+#!/usr/bin/env bash
+# cronrack-agent: the CronRack agent's command on this host.
+#
+#   sudo cronrack-agent update        upgrade to the agent your server offers, verified against
+#                                     the hash on that release's GitHub page
+#   sudo cronrack-agent doctor        check why a host shows offline; prints plain fixes
+#        cronrack-agent status        what's installed and running
+#        cronrack-agent version       one line
+#   sudo cronrack-agent set-token     paste a token you rotated in the server's host settings
+#   sudo cronrack-agent uninstall     remove the agent (deploy/uninstall.sh)
+#
+# Installed by deploy/install.sh as /usr/local/bin/cronrack-agent, a link to the copy in
+# /opt/cronrack-agent/app/deploy/, which came in the checksummed agent package. Root owns
+# both; the agent can't change it. The agent service itself has no update code and the
+# server can't start any of this: it only runs when you run it.
+#
+# It takes no settings from the environment: the variables that could change which CA curl
+# trusts or where temporary files go are cleared below, and curl runs with -q (no ~/.curlrc).
+# A proxy set in the environment (https_proxy) is still used: it can't read or change
+# what is checked, because TLS is verified end to end. It never prints the token, never puts
+# it in a command line, and changes nothing unless the subcommand says so (doctor, status
+# and version only read).
+
+set -euo pipefail
+unset CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR CURL_HOME TMPDIR
+
+# Everything is inside main(), called on the last line: bash reads the whole function before
+# anything runs, so `uninstall` can delete the directory this file lives in.
+main() {
+
+PREFIX=/opt/cronrack-agent
+APP_DIR="$PREFIX/app"
+INSTALLED_FILE="$PREFIX/INSTALLED"
+CONFIG_DIR=/etc/cronrack
+CONFIG_FILE="$CONFIG_DIR/agent.toml"
+UNIT_NAME=cronrack-agent.service
+DROPIN_DIR="/etc/systemd/system/$UNIT_NAME.d"
+EGRESS_DROPIN="$DROPIN_DIR/egress.conf"
+PROXY_SOCKET_NAME=cronrack-docker-proxy.socket
+AGENT_USER=cronrack
+UPDATE_LOCK=/run/cronrack-agent-update.lock
+TARBALL_NAME=cronrack-agent.tar.gz
+VERSION_RE='^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'
+TAG_RE='^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'
+
+# Where release hashes come from. A constant on purpose: never read from the server, the
+# config or the environment, so the server can't point a host at a page it controls.
+RELEASES_URL="https://github.com/diischm/cronrack/releases/download"
+
+# Exit codes. 0-7 for update are install.sh --upgrade's own (see install.sh --help).
+EXIT_FAILED=1
+EXIT_USAGE=2
+EXIT_NOT_INSTALLED=3
+EXIT_NOT_VERIFIED=8     # update: the package doesn't match the release's hash; nothing changed
+EXIT_DOWNGRADE=9        # update: the server offers an older agent; nothing changed
+EXIT_UPDATE_AVAILABLE=10  # update --check: a verified update is available
+EXIT_PROBLEMS=11        # doctor: at least one problem found
+
+# The agent's own log lines (agent/connection.py), read by doctor. A guard test keeps the
+# two in step.
+LOG_CONNECTED="Connected; reporting every"
+LOG_DISCONNECTED="Disconnected: "
+
+SANDBOX_WARN="2.0"
+CLOCK_SKEW_MAX=60
+
+say() { printf '==> %s\n' "$*"; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+die_code() { local code="$1"; shift; printf 'ERROR: %s\n' "$*" >&2; exit "$code"; }
+die() { die_code "$EXIT_FAILED" "$@"; }
+die_usage() { usage >&2; die_code "$EXIT_USAGE" "$@"; }
+
+# Functions that read agent.toml switch a `bash -x` trace off while they run, so the token
+# never ends up in a debug log.
+XTRACE_WAS_ON=0
+xtrace_off() { XTRACE_WAS_ON=0; case "$-" in *x*) XTRACE_WAS_ON=1; set +x ;; esac; }
+xtrace_restore() { if [ "$XTRACE_WAS_ON" -eq 1 ]; then set -x; fi; }
+
+usage() {
+  cat <<'USAGE'
+Usage: cronrack-agent COMMAND [OPTIONS]
+
+Commands:
+  update      Upgrade to the agent your server offers. Asks nothing; keeps the token and
+              every setting. The package must match the SHA-256 published with the server's
+              release on GitHub (or --expect-sha256); install.sh from inside that verified
+              package does the upgrade, with its rollback. Needs root.
+                --check             only say whether a verified update is available
+                --expect-sha256 H   check against this hash instead of GitHub (offline hosts)
+                --allow-downgrade   allow an older agent than the installed one
+  doctor      Read-only checks: install, service, DNS, TLS, clock, the agent's connection
+              (from its journal), egress lock, Docker proxy, sandbox score. Prints a fix
+              for each problem. Needs root. Sends the server no token.
+                --show-host         print the server's name (hidden by default, so the
+                                    output is safe to paste into an issue)
+  status      Installed version, service state; with root also which checks are on.
+  version     The installed agent version.
+  set-token   Replace the agent token with one you rotated in the server's host settings.
+              Typed in hidden, never an argument. Restarts the agent. Needs root.
+  uninstall   Remove the agent (deploy/uninstall.sh from the installed package). Asks
+              before deleting /etc/cronrack. Needs root.
+                --purge             also delete /etc/cronrack (the token) without asking
+
+Exit codes:
+  0  done (update: upgraded or already up to date; doctor: no problems)
+  1  any other failure          2  invalid arguments       3  no agent installed here
+  4-7  update: install.sh --upgrade's own codes (6 = rolled back, 7 = up to date but stopped)
+  8  update: not verified (hash mismatch, no release hash, bad server answer); nothing changed
+  9  update: the server offers an older agent (see --allow-downgrade); nothing changed
+  10 update --check: a verified update is available
+  11 doctor: problems found
+USAGE
+}
+
+need_root() {
+  [ "$(id -u)" -eq 0 ] || die "this needs root: run it with sudo (sudo cronrack-agent $1)"
+}
+
+need_installed() {
+  if [ ! -f "$APP_DIR/agent/__main__.py" ] && [ ! -f "$INSTALLED_FILE" ]; then
+    die_code "$EXIT_NOT_INSTALLED" "no CronRack agent is installed here. Install it first (docs/DEPLOY.md)."
+  fi
+}
+
+# installed_value KEY: one value from INSTALLED (empty if missing). Never sourced.
+installed_value() {
+  local key="$1" line
+  [ -r "$INSTALLED_FILE" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^${key}=([A-Za-z0-9._:+-]{1,64})$ ]]; then
+      printf '%s' "${BASH_REMATCH[1]}"
+      return
+    fi
+  done <"$INSTALLED_FILE"
+}
+
+# code_version DIR: AGENT_VERSION from DIR/agent/__init__.py (empty if not found).
+code_version() {
+  local file="$1/agent/__init__.py"
+  [ -r "$file" ] || return 0
+  sed -n -E 's/^AGENT_VERSION = "([0-9A-Za-z.+-]{1,40})"$/\1/p' "$file" | head -n 1
+}
+
+installed_version() {
+  local version
+  version="$(installed_value version)"
+  [ -n "$version" ] || version="$(code_version "$APP_DIR")"
+  printf '%s' "${version:-unknown}"
+}
+
+# config_top_value KEY: a top-level string value from agent.toml (empty if none). Matched
+# with a pattern, never executed. Never called with KEY=token except by read_token.
+config_top_value() {
+  local key="$1" line value=""
+  { xtrace_off; } 2>/dev/null
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^[[:space:]]*\[ ]]; then break; fi
+    if [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"([^\"]*)\"[[:space:]]*(#.*)?$ ]]; then
+      value="${BASH_REMATCH[1]}"
+      break
+    fi
+  done <"$CONFIG_FILE"
+  xtrace_restore
+  printf '%s' "$value"
+}
+
+# config_table_value TABLE KEY: the bare value (true, false, a number) of KEY in [TABLE].
+config_table_value() {
+  local table="$1" key="$2" line in_table=0 value=""
+  [ -r "$CONFIG_FILE" ] || return 0
+  { xtrace_off; } 2>/dev/null
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^[[:space:]]*\[ ]]; then
+      in_table=0
+      if [[ "$line" =~ ^[[:space:]]*\[${table}\][[:space:]]*(#.*)?$ ]]; then in_table=1; fi
+    elif [ "$in_table" -eq 1 ] \
+      && [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*=[[:space:]]*([A-Za-z0-9_.-]+)[[:space:]]*(#.*)?$ ]]; then
+      value="${BASH_REMATCH[1]}"
+    fi
+  done <"$CONFIG_FILE"
+  xtrace_restore
+  printf '%s' "$value"
+}
+
+# url_host URL: only the host name, in lowercase.
+url_host() {
+  local rest="${1#*://}"
+  rest="${rest%%/*}"
+  if [[ "$rest" =~ ^(\[[^]]*\]) ]]; then rest="${BASH_REMATCH[1]}"; else rest="${rest%%:*}"; fi
+  printf '%s' "${rest,,}"
+}
+
+# load_server: SERVER, CURL_PROTO and CURL_CA from agent.toml, with the same URL rule as
+# install.sh and the agent (agent/config.py). Anything else: refuse.
+SERVER=""
+CURL_PROTO=""
+CURL_CA=()
+LOAD_ERROR=""
+# try_load_server: 0 if it worked, else 1 with the reason in LOAD_ERROR (doctor reports it).
+try_load_server() {
+  LOAD_ERROR=""
+  if [ ! -r "$CONFIG_FILE" ]; then LOAD_ERROR="cannot read $CONFIG_FILE"; return 1; fi
+  SERVER="$(config_top_value server_url)"
+  SERVER="${SERVER%/}"
+  if [[ "$SERVER" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+    CURL_PROTO="=https"
+  elif [[ "$SERVER" =~ ^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?/?$ ]]; then
+    CURL_PROTO="=http"
+  else
+    LOAD_ERROR="server_url in $CONFIG_FILE is not a URL this command accepts (https://HOST)"
+    return 1
+  fi
+  local ca_file
+  ca_file="$(config_top_value ca_file)"
+  CURL_CA=()
+  if [ -n "$ca_file" ]; then
+    if [ ! -r "$ca_file" ]; then LOAD_ERROR="ca_file $ca_file in $CONFIG_FILE is not readable"; return 1; fi
+    CURL_CA=(--cacert "$ca_file")
+  fi
+  return 0
+}
+load_server() {
+  if ! try_load_server; then
+    if [ "$LOAD_ERROR" = "cannot read $CONFIG_FILE" ]; then
+      die_code "$EXIT_NOT_INSTALLED" "$LOAD_ERROR (is the agent installed?)"
+    fi
+    die "$LOAD_ERROR; nothing was changed"
+  fi
+}
+
+# server_curl ARGS...: curl to OUR server: its CA only, its scheme only, no redirects
+# anywhere else, no ~/.curlrc (-q must come first).
+server_curl() {
+  curl -q -sS --proto "$CURL_PROTO" --tlsv1.2 --connect-timeout 10 --max-time 120 \
+    "${CURL_CA[@]}" "$@"
+}
+
+# github_curl ARGS...: curl to GitHub with the system's CA store (never the server's CA),
+# https only, also after redirects (release files redirect to GitHub's download host).
+github_curl() {
+  curl -q -sS --proto =https --proto-redir =https --tlsv1.2 --location --max-redirs 5 \
+    --connect-timeout 10 --max-time 60 "$@"
+}
+
+# shown_host: the server's host name for output: hidden unless --show-host.
+SHOW_HOST=0
+shown_host() {
+  if [ "$SHOW_HOST" -eq 1 ]; then url_host "$SERVER"; else printf '<server>'; fi
+}
+shown_url() {
+  if [ "$SHOW_HOST" -eq 1 ]; then printf '%s' "$SERVER"; else printf 'https://<server>'; fi
+}
+# redact TEXT: TEXT with the server's host name and any IPv4/IPv6 address replaced, unless
+# --show-host (doctor's output is meant to be pasted into an issue).
+redact() {
+  local text="$1" host
+  if [ "$SHOW_HOST" -eq 1 ]; then printf '%s' "$text"; return; fi
+  host="$(url_host "$SERVER")"
+  if [ -n "$host" ]; then text="${text//"$host"/<server>}"; fi
+  printf '%s' "$text" | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<address>/g; s/\[?[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}\]?/<address>/g'
+}
+
+# version_lt A B: 0 if A is older than B. Both are X.Y.Z (callers check); equal is not older.
+version_lt() {
+  local a1 a2 a3 b1 b2 b3
+  IFS=. read -r a1 a2 a3 <<<"$1"
+  IFS=. read -r b1 b2 b3 <<<"$2"
+  (( 10#$a1 < 10#$b1 || (10#$a1 == 10#$b1 && (10#$a2 < 10#$b2 || (10#$a2 == 10#$b2 && 10#$a3 < 10#$b3))) ))
+}
+
+# sandbox_score: "1.3 OK" from systemd-analyze security, or empty.
+sandbox_score() {
+  command -v systemd-analyze >/dev/null || return 0
+  # || true: systemd-analyze fails without a running systemd (a container, a chroot); with
+  # pipefail that would end the whole command.
+  { systemd-analyze security "$UNIT_NAME" --no-pager 2>/dev/null \
+    | sed -n -E 's/^.*Overall exposure level for [^:]*: *([0-9]+(\.[0-9]+)?( [A-Z]+)?).*$/\1/p' \
+    | tail -n 1; } || true
+}
+
+# --- update -----------------------------------------------------------------------------------
+
+cmd_update() {
+  local check=0 expect="" expect_given=0 allow_downgrade=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --check) check=1; shift ;;
+      --expect-sha256) [ $# -ge 2 ] || die_usage "--expect-sha256 needs a SHA-256"; expect_given=1; expect="${2,,}"; shift 2 ;;
+      --expect-sha256=*) expect_given=1; expect="${1#--expect-sha256=}"; expect="${expect,,}"; shift ;;
+      --allow-downgrade) allow_downgrade=1; shift ;;
+      *) die_usage "update: unknown option: $1" ;;
+    esac
+  done
+  if [ "$expect_given" -eq 1 ]; then
+    [[ "$expect" =~ ^[0-9a-f]{64}$ ]] || die_usage "--expect-sha256 must be a SHA-256: 64 hex characters"
+  fi
+  need_root update
+  need_installed
+  command -v curl >/dev/null || die "curl is required"
+  command -v sha256sum >/dev/null || die "sha256sum is required"
+
+  command -v flock >/dev/null || die "flock is required (util-linux)"
+  exec 7>"$UPDATE_LOCK"
+  flock -n 7 || die "another update is running; try again when it has finished"
+
+  load_server
+  local tmp
+  tmp="$(mktemp -d)"
+  # shellcheck disable=SC2064  # expand now: tmp is local
+  trap "rm -rf '$tmp'" EXIT
+  chmod 0700 "$tmp"
+
+  # 1. Which release does the server run? Asked with the agent's token, which goes into a
+  # root-only header file (curl -H @file), never into a command line. Not needed with
+  # --expect-sha256: then you vouch for the package yourself.
+  local release="" rc=0
+  if [ -z "$expect" ]; then
+    local token http_code traced=0
+    install -m 0600 /dev/null "$tmp/auth"
+    case "$-" in *x*) traced=1; set +x ;; esac
+    token="$(config_top_value token)"
+    if ! [[ "$token" =~ ^[A-Za-z0-9_-]{20,128}$ ]]; then
+      token=""
+      die "no valid token in $CONFIG_FILE; run: sudo cronrack-agent set-token"
+    fi
+    printf 'Authorization: Bearer %s\n' "$token" >"$tmp/auth"
+    token=""
+    if [ "$traced" -eq 1 ]; then set -x; fi
+    say "Asking $(shown_host) which release it runs"
+    http_code="$(server_curl -o "$tmp/release" -w '%{http_code}' --max-filesize 1024 \
+      -H "@$tmp/auth" "$SERVER/agent/release")" || rc=$?
+    rm -f "$tmp/auth"
+    case "$rc" in
+      0) ;;
+      35|51|58|59|60|77|83|90|91) die "TLS: the server's certificate is not trusted by the CA this agent uses (curl error $rc). Nothing was changed. See: sudo cronrack-agent doctor" ;;
+      63) die_code "$EXIT_NOT_VERIFIED" "the server's answer to /agent/release is too large to be a release tag. Nothing was changed." ;;
+      *) die "could not reach the server ($(shown_host), curl error $rc). Nothing was changed. Try: sudo cronrack-agent doctor" ;;
+    esac
+    case "$http_code" in
+      200) ;;
+      401|403) die "the server refused this agent's token (revoked or rotated?). Nothing was changed.
+       Rotate it in the host's settings, then: sudo cronrack-agent set-token" ;;
+      404) die "the server has no /agent/release: it runs a CronRack older than this command.
+       Update the server first, or upgrade with install.sh --upgrade (docs/DEPLOY.md). Nothing was changed." ;;
+      *) die "the server answered HTTP $http_code for /agent/release. Nothing was changed." ;;
+    esac
+    if [ "$(wc -l <"$tmp/release")" -le 1 ]; then
+      release="$(head -c 64 "$tmp/release" | tr -d '\n')"
+    fi
+    if ! [[ "$release" =~ $TAG_RE ]]; then
+      die_code "$EXIT_NOT_VERIFIED" "the server's answer is not a release tag (vX.Y.Z). Nothing was changed."
+    fi
+    say "The server runs release $release"
+  fi
+
+  # 2. The package, from the server.
+  say "Downloading the agent from $(shown_host)"
+  # --max-time: allow a slow link (20 MB at well under 1 Mbit/s), not forever.
+  server_curl -f --retry 2 --max-filesize 20000000 --max-time 1800 -o "$tmp/$TARBALL_NAME" \
+    "$SERVER/agent/download/$TARBALL_NAME" \
+    || die "could not download the agent from the server. Nothing was changed."
+  local actual expected source
+  actual="$(sha256sum "$tmp/$TARBALL_NAME" | awk '{print $1}')"
+
+  # 3. The hash, from somewhere the server can't write: GitHub, or the one you typed.
+  if [ -n "$expect" ]; then
+    expected="$expect"
+    source="--expect-sha256"
+  else
+    say "Checking it against release $release on GitHub"
+    if ! github_curl -f --max-filesize 4096 -o "$tmp/release.sha256" \
+         "$RELEASES_URL/$release/$TARBALL_NAME.sha256"; then
+      die_code "$EXIT_NOT_VERIFIED" "could not get the hash of release $release from GitHub. Nothing was changed.
+       Is $release published there, and can this host reach github.com? Offline hosts:
+       sudo cronrack-agent update --expect-sha256 HASH (a hash you got from the release page
+       or from scripts/agent-package-sha256.py in a checkout of $release)."
+    fi
+    expected=""
+    { read -r expected source <"$tmp/release.sha256" || [ -n "$expected" ]; } || true
+    if [[ "$expected" =~ ^[0-9a-f]{64}$ ]] && [ "$source" = "$TARBALL_NAME" ]; then
+      :
+    else
+      die_code "$EXIT_NOT_VERIFIED" "the hash file of release $release on GitHub is malformed. Nothing was changed."
+    fi
+    source="release $release on GitHub"
+  fi
+  if [ "$actual" != "$expected" ]; then
+    die_code "$EXIT_NOT_VERIFIED" "the server's package ($actual)
+       does not match $source ($expected).
+       Nothing was changed. Either the server isn't the release it says, or someone changed it."
+  fi
+  say "Checksum OK: the package matches $source"
+
+  # 4. Up to date? A downgrade? Read from the verified package with a pattern; nothing in it
+  # runs yet.
+  local new_version old_version old_release
+  new_version="$(tar -xzOf "$tmp/$TARBALL_NAME" agent/__init__.py 2>/dev/null \
+    | sed -n -E 's/^AGENT_VERSION = "([0-9A-Za-z.+-]{1,40})"$/\1/p' | head -n 1)" || true
+  [[ "$new_version" =~ $VERSION_RE ]] \
+    || die "the package has no valid AGENT_VERSION (X.Y.Z). Nothing was changed."
+  old_version="$(installed_version)"
+  old_release="$(installed_value release)"
+
+  if [ "$actual" = "$(installed_value sha256)" ]; then
+    if [ "$check" -eq 1 ]; then
+      say "Up to date ($old_version${release:+, release $release})"
+      exit 0
+    fi
+    # Same as install.sh: an up-to-date agent that isn't running needs a look, not a restart.
+    if ! systemctl is-active --quiet "$UNIT_NAME"; then
+      die_code 7 "already up to date ($old_version), but the agent service is not running.
+       Nothing was changed or started. See: sudo cronrack-agent doctor"
+    fi
+    say "Already up to date ($old_version). Nothing was changed or restarted."
+    exit 0
+  fi
+  # Downgrades: by agent version, and by release (two releases can ship the same agent
+  # version with a different install.sh or unit file; the older one must not come back).
+  if [ "$allow_downgrade" -eq 0 ]; then
+    if ! [[ "$old_version" =~ $VERSION_RE ]]; then
+      die_code "$EXIT_DOWNGRADE" "the installed agent's version is unknown ($old_version), so a downgrade can't be ruled out.
+       Nothing was changed. If this is the agent you want: --allow-downgrade"
+    fi
+    if version_lt "$new_version" "$old_version"; then
+      die_code "$EXIT_DOWNGRADE" "the server offers agent $new_version, older than the installed $old_version:
+       a downgrade. Nothing was changed. If you really want it: --allow-downgrade"
+    fi
+    if [ -n "$release" ] && [[ "$old_release" =~ $TAG_RE ]] \
+       && version_lt "${release#v}" "${old_release#v}"; then
+      die_code "$EXIT_DOWNGRADE" "the server runs release $release, older than the installed $old_release:
+       a downgrade. Nothing was changed. If you really want it: --allow-downgrade"
+    fi
+  fi
+  if [ "$check" -eq 1 ]; then
+    say "Update available: $old_version -> $new_version (${release:+release $release, }verified)"
+    exit "$EXIT_UPDATE_AVAILABLE"
+  fi
+
+  # 5. The upgrade itself: install.sh from inside the verified package (never the server's),
+  # handed the same file and hash, so it downloads nothing and checks the hash again.
+  if ! tar -xzOf "$tmp/$TARBALL_NAME" deploy/install.sh >"$tmp/install.sh" 2>/dev/null \
+    || [ ! -s "$tmp/install.sh" ]; then
+    die "the package has no deploy/install.sh. Nothing was changed."
+  fi
+  local code=0
+  local release_args=()
+  if [ -n "$release" ]; then release_args=(--release "$release"); fi
+  bash "$tmp/install.sh" --server "$SERVER" --upgrade \
+    --package-file "$tmp/$TARBALL_NAME" --expect-sha256 "$actual" "${release_args[@]}" </dev/null || code=$?
+  if [ "$code" -eq 0 ]; then
+    local score
+    score="$(sandbox_score)"
+    if [ -n "$score" ]; then echo "    Sandbox: $score (systemd-analyze security $UNIT_NAME)"; fi
+  fi
+  exit "$code"
+}
+
+# --- doctor -----------------------------------------------------------------------------------
+
+PROBLEMS=0
+ok() { printf '  ok       %s\n' "$*"; }
+note() { printf '  note     %s\n' "$*"; }
+skip() { printf '  skipped  %s\n' "$*"; }
+problem() {
+  PROBLEMS=$((PROBLEMS + 1))
+  printf '  PROBLEM  %s\n' "$1"
+  shift
+  local line
+  for line in "$@"; do printf '           fix: %s\n' "$line"; done
+}
+
+# mode_of PATH: "owner:group mode", e.g. "root:cronrack 640".
+mode_of() { stat -c '%U:%G %a' "$1" 2>/dev/null; }
+
+doctor_install() {
+  local mode
+  if [ -f "$INSTALLED_FILE" ] || [ -f "$APP_DIR/agent/__main__.py" ]; then
+    ok "agent $(installed_version) installed in $PREFIX"
+  else
+    problem "no agent code in $PREFIX" "install it again (docs/DEPLOY.md)"
+  fi
+  if [ "$(stat -c '%U' "$APP_DIR" 2>/dev/null)" != "root" ]; then
+    problem "$APP_DIR is not owned by root" "re-run the install: the agent must not own its code"
+  fi
+  if [ ! -f "$CONFIG_FILE" ]; then
+    problem "$CONFIG_FILE is missing" "re-run the install command"
+    return
+  fi
+  mode="$(mode_of "$CONFIG_FILE")"
+  case "$mode" in
+    "root:$AGENT_USER 640"|"root:$AGENT_USER 600") ok "$CONFIG_FILE is root:$AGENT_USER, mode ${mode##* }" ;;
+    *)
+      if [ $(( 8#${mode##* } & 8#7 )) -ne 0 ]; then
+        problem "$CONFIG_FILE is readable by other users ($mode): it holds the token" \
+          "sudo chown root:$AGENT_USER $CONFIG_FILE && sudo chmod 640 $CONFIG_FILE" \
+          "then rotate the token in the host's settings and run: sudo cronrack-agent set-token"
+      else
+        problem "$CONFIG_FILE has owner or mode $mode (expected root:$AGENT_USER 640)" \
+          "sudo chown root:$AGENT_USER $CONFIG_FILE && sudo chmod 640 $CONFIG_FILE"
+      fi
+      ;;
+  esac
+}
+
+doctor_service() {
+  local restarts
+  if systemctl is-active --quiet "$UNIT_NAME"; then
+    ok "the agent service is running"
+  else
+    problem "the agent service is not running" \
+      "see why: journalctl -u cronrack-agent -n 50" \
+      "start it: sudo systemctl start cronrack-agent"
+  fi
+  restarts="$(systemctl show -p NRestarts --value "$UNIT_NAME" 2>/dev/null || true)"
+  if [[ "$restarts" =~ ^[0-9]+$ ]] && [ "$restarts" -ge 5 ]; then
+    problem "the service restarted $restarts times since it was started (a crash loop?)" \
+      "see why: journalctl -u cronrack-agent -n 50"
+  fi
+}
+
+doctor_network() {
+  local host code headers body date_line server_epoch skew offered
+  host="$(url_host "$SERVER")"
+  host="${host#[}"; host="${host%]}"
+  if [[ "$host" =~ ^[0-9.]+$ ]] || [[ "$host" == *:* ]] || [ "$host" = "localhost" ]; then
+    ok "server $(shown_host) is an address: no DNS lookup needed"
+  elif getent ahosts "$host" >/dev/null 2>&1; then
+    ok "DNS: $(shown_host) resolves"
+  else
+    problem "DNS: this host cannot resolve $(shown_host)" \
+      "check /etc/resolv.conf, or use the server's address in server_url"
+    return
+  fi
+
+  # One public, unauthenticated request: no token is sent. It shows whether TLS works,
+  # the server's clock (Date header) and which package it offers.
+  headers="$(mktemp)"; body="$(mktemp)"
+  code=0
+  server_curl -f --max-filesize 4096 -D "$headers" -o "$body" \
+    "$SERVER/agent/download/$TARBALL_NAME.sha256" 2>/dev/null || code=$?
+  case "$code" in
+    0)
+      if [ "$CURL_PROTO" = "=https" ]; then ok "reached $(shown_host) over TLS (certificate trusted)"
+      else ok "reached $(shown_host) over plain http (local testing only)"; fi ;;
+    6) problem "cannot reach the server: its name does not resolve" "check DNS on this host" ;;
+    7) problem "cannot reach the server: connection refused" "is CronRack running? is the port right in server_url?" ;;
+    28) problem "cannot reach the server: timed out" "check the network path or a firewall between this host and the server" ;;
+    35|51|58|59|60|77|83|90|91)
+      problem "TLS: the server's certificate is not trusted by the CA this agent uses (curl error $code)" \
+        "expired certificate, wrong name in server_url, or a different CA:" \
+        "re-run the install with --ca-file NEW-CA.crt (docs/DEPLOY.md), then restart the agent" ;;
+    22) problem "the server answered with an HTTP error for the agent download" "is server_url the CronRack address?" ;;
+    *) problem "cannot reach the server (curl error $code)" "try: curl -v $(shown_url)/agent/install.sh" ;;
+  esac
+  if [ "$code" -ne 0 ]; then
+    rm -f "$headers" "$body"
+    return
+  fi
+
+  date_line="$(sed -n -E 's/^[Dd][Aa][Tt][Ee]: *(.*[^[:space:]])[[:space:]]*$/\1/p' "$headers" | head -n 1)"
+  if [ -n "$date_line" ] && server_epoch="$(date -d "$date_line" +%s 2>/dev/null)"; then
+    skew=$(( $(date +%s) - server_epoch ))
+    skew=${skew#-}
+    if [ "$skew" -gt "$CLOCK_SKEW_MAX" ]; then
+      problem "this host's clock is ${skew}s away from the server's" \
+        "turn on time sync: sudo timedatectl set-ntp true"
+    else
+      ok "clock within ${CLOCK_SKEW_MAX}s of the server's"
+    fi
+  else
+    skip "clock check (the server sent no Date header)"
+  fi
+
+  offered="$(awk 'NR==1 {print $1}' "$body")"
+  if [[ "$offered" =~ ^[0-9a-f]{64}$ ]] && [ -n "$(installed_value sha256)" ]; then
+    if [ "$offered" = "$(installed_value sha256)" ]; then
+      ok "the installed agent is the one the server offers"
+    else
+      note "the server offers a different agent package: sudo cronrack-agent update"
+    fi
+  fi
+  rm -f "$headers" "$body"
+}
+
+# The token check, without sending the token: the running agent already logs whether the
+# server took it. A second connection would kick the running agent off (close code 4409).
+doctor_connection() {
+  local line last=""
+  if ! command -v journalctl >/dev/null; then
+    skip "connection check (no journalctl)"
+    return
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+      *"$LOG_CONNECTED"*|*"$LOG_DISCONNECTED"*) last="$line" ;;
+    esac
+  done < <(journalctl -u "$UNIT_NAME" -n 300 -o cat --no-pager 2>/dev/null || true)
+  if [ -z "$last" ]; then
+    note "no connection lines in the agent's journal yet (just started, or the journal was rotated)"
+    return
+  fi
+  case "$last" in
+    *"$LOG_CONNECTED"*) ok "the agent is connected (the server accepted its token)" ;;
+    *"code 4410"*)
+      problem "the server revoked this agent's token (or the host was deleted on the server)" \
+        "rotate the token in the host's settings, then: sudo cronrack-agent set-token" ;;
+    *"code 4409"*)
+      problem "another agent is using this host's token (a cloned VM or a copied agent.toml?)" \
+        "give each host its own token: add the clone as a new host, then on it: sudo cronrack-agent set-token" ;;
+    *"HTTP 401"*|*"HTTP 403"*)
+      problem "the server did not accept the token" \
+        "rotate the token in the host's settings, then: sudo cronrack-agent set-token" ;;
+    *"TLS certificate check failed"*)
+      problem "the agent can't verify the server's certificate" \
+        "re-run the install with --ca-file NEW-CA.crt, or fix server_url's host name" ;;
+    *)
+      problem "the agent's last connection attempt failed: $(redact "${last#*"$LOG_DISCONNECTED"}")" \
+        "journalctl -u cronrack-agent -n 50 shows the details" ;;
+  esac
+}
+
+doctor_egress() {
+  local allowed address missing="" host resolved=0
+  if [ ! -f "$EGRESS_DROPIN" ]; then
+    ok "egress lock off"
+    return
+  fi
+  allowed=" $(sed -n -E 's/^IPAddressAllow=(.*)$/\1/p' "$EGRESS_DROPIN" | tr '\n' ' ') "
+  host="$(url_host "$SERVER")"
+  host="${host#[}"; host="${host%]}"
+  while IFS= read -r address; do
+    [ -n "$address" ] || continue
+    resolved=1
+    if [[ "$allowed" != *" $address "* ]]; then missing="$missing $address"; fi
+  done < <(if [[ "$host" =~ ^[0-9.]+$ ]] || [[ "$host" == *:* ]]; then printf '%s\n' "$host";
+           else getent ahosts "$host" 2>/dev/null | awk '{print $1}' | sort -u; fi)
+  if [ "$resolved" -eq 0 ]; then
+    skip "egress lock check (the server's name doesn't resolve)"
+  elif [ -n "$missing" ]; then
+    problem "the egress lock does not allow the server's current address(es)" \
+      "the server's address changed: re-run the install command with --egress-lock"
+  else
+    ok "egress lock allows the server's addresses"
+  fi
+}
+
+doctor_docker() {
+  if [ "$(config_table_value docker enabled)" != "true" ]; then
+    ok "Docker access off"
+    return
+  fi
+  if systemctl is-active --quiet "$PROXY_SOCKET_NAME"; then
+    ok "Docker access on, the read-only proxy socket is listening"
+  else
+    problem "Docker access is on, but $PROXY_SOCKET_NAME is not running" \
+      "sudo systemctl start $PROXY_SOCKET_NAME"
+  fi
+}
+
+doctor_sandbox() {
+  local score number
+  score="$(sandbox_score)"
+  if [ -z "$score" ]; then
+    skip "sandbox score (systemd-analyze not available)"
+    return
+  fi
+  number="${score%% *}"
+  if awk -v a="$number" -v b="$SANDBOX_WARN" 'BEGIN { exit !(a > b) }'; then
+    problem "sandbox score $score (expected about 1.3)" \
+      "the unit file or a drop-in loosened the sandbox: compare $UNIT_NAME with the one in $APP_DIR/deploy/"
+  else
+    ok "sandbox score $score"
+  fi
+}
+
+cmd_doctor() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --show-host) SHOW_HOST=1; shift ;;
+      *) die_usage "doctor: unknown option: $1" ;;
+    esac
+  done
+  need_root doctor
+  need_installed
+  echo "CronRack agent doctor (read-only; changes nothing, sends no token)"
+  doctor_install
+  doctor_service
+  if [ -r "$CONFIG_FILE" ]; then
+    if try_load_server; then
+      if command -v curl >/dev/null; then doctor_network; else skip "server checks (no curl)"; fi
+      doctor_egress
+    else
+      problem "$LOAD_ERROR" "fix it by re-running the install command (docs/DEPLOY.md, 2.6)"
+    fi
+    doctor_docker
+  fi
+  doctor_connection
+  doctor_sandbox
+  echo
+  if [ "$PROBLEMS" -eq 0 ]; then
+    echo "No problems found."
+    exit 0
+  fi
+  echo "$PROBLEMS problem(s) found. The output shows no token; the server is shown as <server>"
+  echo "unless you pass --show-host, so it is safe to paste into an issue."
+  exit "$EXIT_PROBLEMS"
+}
+
+# --- status and version --------------------------------------------------------------------------
+
+cmd_version() {
+  [ $# -eq 0 ] || die_usage "version takes no options"
+  need_installed
+  echo "cronrack-agent $(installed_version)"
+}
+
+on_off() { if [ "$1" = "true" ]; then echo on; else echo off; fi; }
+
+cmd_status() {
+  [ $# -eq 0 ] || die_usage "status takes no options"
+  need_installed
+  local state since metrics
+  state="$(systemctl is-active "$UNIT_NAME" 2>/dev/null || true)"
+  if [ -z "$state" ]; then
+    if systemctl is-active --quiet "$UNIT_NAME"; then state=active; else state=inactive; fi
+  fi
+  since="$(systemctl show -p StateChangeTimestamp --value "$UNIT_NAME" 2>/dev/null || true)"
+  echo "CronRack agent"
+  echo "  Version:    $(installed_version)"
+  echo "  Installed:  $(installed_value installed_at)"
+  echo "  Service:    ${state:-unknown}${since:+ since $since}"
+  if [ "$(id -u)" -ne 0 ] || [ ! -r "$CONFIG_FILE" ]; then
+    echo "  (run sudo cronrack-agent status to see which checks are on)"
+    return
+  fi
+  metrics="$(config_table_value metrics enabled)"
+  echo "  Docker access:     $(on_off "$(config_table_value docker enabled)")"
+  echo "  Kubernetes:        $(on_off "$(config_table_value kubernetes enabled)")"
+  echo "  Cluster view:      $(on_off "$(config_table_value kubernetes cluster_view)")"
+  echo "  Network checks:    $(on_off "$(config_table_value network enabled)")"
+  echo "  Host metrics:      $(on_off "${metrics:-true}")"
+  if [ -f "$EGRESS_DROPIN" ]; then echo "  Egress lock:       on"; else echo "  Egress lock:       off"; fi
+}
+
+# --- set-token --------------------------------------------------------------------------------------
+
+# set_config_key KEY VALUE: the same as install.sh's (keep them in step): replace the
+# top-level `KEY = ...` line and keep every other line. Bash builtins only; the new file is
+# root:cronrack 0640 before anything is written to it, then moved over the old one.
+set_config_key() {
+  local key="$1" value="$2" tmp line written=0 in_table=0
+  { xtrace_off; } 2>/dev/null
+  tmp="$(mktemp "$CONFIG_DIR/.agent.toml.XXXXXX")"
+  if ! { chown root:"$AGENT_USER" "$tmp" && chmod 0640 "$tmp"; }; then
+    rm -f "$tmp"
+    die "cannot prepare $tmp"
+  fi
+  {
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [ "$in_table" -eq 0 ] && [[ "$line" =~ ^[[:space:]]*\[ ]]; then
+        in_table=1
+        if [ "$written" -eq 0 ]; then printf '%s = "%s"\n' "$key" "$value"; written=1; fi
+      fi
+      if [ "$in_table" -eq 0 ] && [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*= ]]; then
+        if [ "$written" -eq 0 ]; then printf '%s = "%s"\n' "$key" "$value"; written=1; fi
+        continue
+      fi
+      printf '%s\n' "$line"
+    done <"$CONFIG_FILE"
+    if [ "$written" -eq 0 ]; then printf '%s = "%s"\n' "$key" "$value"; fi
+  } >"$tmp" || { rm -f "$tmp"; die "cannot write $tmp"; }
+  mv -f "$tmp" "$CONFIG_FILE"
+  xtrace_restore
+}
+
+cmd_set_token() {
+  [ $# -eq 0 ] || die_usage "set-token takes no arguments: the token is typed in, hidden, never an argument"
+  need_root set-token
+  need_installed
+  [ -f "$CONFIG_FILE" ] || die_code "$EXIT_NOT_INSTALLED" "$CONFIG_FILE is missing: run the install command instead"
+  { : </dev/tty; } 2>/dev/null || die "no terminal to type the token on; nothing was changed"
+  echo "Rotate the token in the server first (the host's settings, \"Rotate token\"),"
+  echo "then paste the new one here. (Typing is hidden.)"
+  local token="" traced=0
+  case "$-" in *x*) traced=1; set +x ;; esac
+  read -r -s -p "Token: " token </dev/tty || true
+  echo
+  if ! [[ "$token" =~ ^[A-Za-z0-9_-]{20,128}$ ]]; then
+    token=""
+    die "that doesn't look like a CronRack token; nothing was changed"
+  fi
+  set_config_key token "$token"
+  token=""
+  if [ "$traced" -eq 1 ]; then set -x; fi
+  say "Token replaced in $CONFIG_FILE (root:$AGENT_USER, 0640)"
+  if systemctl restart "$UNIT_NAME"; then
+    say "Agent restarted. In a few seconds, check the connection: sudo cronrack-agent doctor"
+  else
+    die "the token was replaced, but the agent did not restart. See: sudo cronrack-agent doctor"
+  fi
+}
+
+# --- uninstall ----------------------------------------------------------------------------------------
+
+cmd_uninstall() {
+  local args=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --purge) args+=(--purge); shift ;;
+      *) die_usage "uninstall: unknown option: $1" ;;
+    esac
+  done
+  need_root uninstall
+  local script="$APP_DIR/deploy/uninstall.sh" copy code=0
+  [ -f "$script" ] || die_code "$EXIT_NOT_INSTALLED" "$script not found: no agent installed here"
+  # uninstall.sh deletes the directory it lives in: run a root-only copy.
+  copy="$(mktemp)"
+  # shellcheck disable=SC2064  # expand now: copy is local
+  trap "rm -f '$copy'" EXIT
+  cp "$script" "$copy"
+  bash "$copy" "${args[@]}" || code=$?
+  exit "$code"
+}
+
+# --- dispatch --------------------------------------------------------------------------------------------
+
+[ $# -ge 1 ] || die_usage "no command given"
+local command="$1"
+shift
+case "$command" in
+  update) cmd_update "$@" ;;
+  doctor) cmd_doctor "$@" ;;
+  status) cmd_status "$@" ;;
+  version|--version) cmd_version "$@" ;;
+  set-token) cmd_set_token "$@" ;;
+  uninstall) cmd_uninstall "$@" ;;
+  -h|--help|help) usage ;;
+  *) die_usage "unknown command: $command" ;;
+esac
+}
+
+main "$@"
