@@ -106,6 +106,16 @@
 
       <div class="notify-row">
         <div class="notify-row__text">
+          <span class="notify-row__title" id="bt-title">Butter in Discord</span>
+          <span class="notify-row__hint" id="bt-hint">Butter the Cat's face on each message, showing how things are.</span>
+        </div>
+        <div class="notify-row__controls">
+          <label class="switch notify-switch"><input class="switch__input visually-hidden" type="checkbox" role="switch" id="bt" name="butter_in_discord" aria-labelledby="bt-title" aria-describedby="bt-hint"{% if prefs.butter_in_discord %} checked{% endif %}><span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span></label>
+        </div>
+      </div>
+
+      <div class="notify-row">
+        <div class="notify-row__text">
           <span class="notify-row__title" id="snd-title">Sounds in the app</span>
           <span class="notify-row__hint" id="snd-hint">A soft tone when something new needs you while the overview is open.</span>
         </div>

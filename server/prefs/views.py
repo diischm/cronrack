@@ -5,10 +5,12 @@ from django.contrib.auth.forms import PasswordChangeForm
 from django.core.cache import cache
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from alerts.discord import is_allowed_webhook, send_discord
 from cronrack.http import wants_json
+from hosts import butter
 from notifications.text import TEST_MESSAGE
 from prefs.forms import PrefsForm
 from prefs.models import Prefs
@@ -98,7 +100,7 @@ def _send_test_alert(prefs: Prefs | None) -> str:
         return "Save a Discord webhook URL first."
     if not is_allowed_webhook(url):
         return "Only Discord webhook URLs are allowed."
-    if not send_discord(url, TEST_MESSAGE):
+    if not send_discord(url, TEST_MESSAGE, mood=butter.for_message(prefs, timezone.now())):
         return "Discord didn't accept the message. Check the URL."
     return ""
 

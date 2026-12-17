@@ -1,0 +1,21 @@
+{# PLACEHOLDER — Apo owns the final version #}
+{% load static %}{% comment %}
+  Butter the Cat (hosts.butter): one picture whose face says how things are. The mood comes
+  from the server; overview.js swaps it on every refresh, using only the four choices
+  listed in #butter-moods (never a URL or text from the JSON). A mood it doesn't know, or
+  a refresh that fails, shows "on call": never asleep (fail closed).
+  The alt texts must equal hosts.butter.ALT (test_butter.py checks). They name the mood
+  only, so they never contradict the headline beside him, which says what needs you. Not
+  a live region: the headline and the "Offline — retrying" line already speak.
+{% endcomment %}{% with mood=butter.mood %}<img class="butter" id="butter" width="80" height="80" decoding="async" data-mood="{% if mood == 'asleep' or mood == 'awake' or mood == 'alarmed' %}{{ mood }}{% else %}on_call{% endif %}"
+  {% if mood == "asleep" %}src="{% static 'cronrack/img/butter/asleep.png' %}" alt="Butter the Cat, asleep"
+  {% elif mood == "awake" %}src="{% static 'cronrack/img/butter/awake.png' %}" alt="Butter the Cat, awake"
+  {% elif mood == "alarmed" %}src="{% static 'cronrack/img/butter/alarmed.png' %}" alt="Butter the Cat, alarmed"
+  {% else %}src="{% static 'cronrack/img/butter/on-call.png' %}" alt="Butter the Cat, on call"{% endif %}>{% endwith %}
+<span id="butter-moods" hidden>
+  <span data-mood="asleep" data-src="{% static 'cronrack/img/butter/asleep.png' %}" data-alt="Butter the Cat, asleep"></span>
+  <span data-mood="awake" data-src="{% static 'cronrack/img/butter/awake.png' %}" data-alt="Butter the Cat, awake"></span>
+  <span data-mood="on_call" data-src="{% static 'cronrack/img/butter/on-call.png' %}" data-alt="Butter the Cat, on call"></span>
+  <span data-mood="alarmed" data-src="{% static 'cronrack/img/butter/alarmed.png' %}" data-alt="Butter the Cat, alarmed"></span>
+  <span data-mood="offline" data-src="{% static 'cronrack/img/butter/on-call.png' %}" data-alt="Butter the Cat, worried"></span>
+</span>
