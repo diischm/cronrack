@@ -7,6 +7,7 @@ from django.contrib.staticfiles.views import serve
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
 
+from hosts import butter
 from hosts.samples import PREVIEW_CONTEXT, PREVIEW_STATES, with_summaries
 from network.samples import NETWORK_STATES, sample_context, sample_summary
 
@@ -21,6 +22,8 @@ def preview(request: HttpRequest) -> HttpResponse:
     ?state=one | small | busy | healthy show other amounts of data (hosts.samples).
     ?net=ok | router | isp | internet | slow | unknown adds the network strip in that state
     (network.samples); without it there is no network data, so no strip.
+    Butter the Cat's mood follows the sample data; ?butter=asleep | awake | on_call |
+    alarmed shows that mood instead.
     The URL always exists, but answers 404 unless DEBUG is on, so a production
     server shows nothing here.
     """
@@ -51,6 +54,8 @@ def preview(request: HttpRequest) -> HttpResponse:
         )
     net = request.GET.get("net")
     context["network"] = sample_summary(net) if net in NETWORK_STATES else None
+    mood = request.GET.get("butter")
+    context["butter"] = {"mood": mood if mood in butter.MOODS else butter.overview_mood(context)}
     return render(request, "hosts/overview.html", context)
 
 

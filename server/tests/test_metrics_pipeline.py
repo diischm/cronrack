@@ -31,7 +31,7 @@ def sent(monkeypatch, alice):
     )
     out: list[str] = []
 
-    def fake(url, text):
+    def fake(url, text, mood=None):
         out.append(text)
         return True
 

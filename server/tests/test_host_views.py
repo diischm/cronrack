@@ -194,6 +194,7 @@ OVERVIEW_KEYS = {
     "clusters",
     # The network strip, or None without network data.
     "network",
+    "butter",
 }  # fmt: skip
 
 
@@ -225,6 +226,7 @@ def test_overview_json_shape_and_order(alice_client: Client, alice, bob):
     assert data["attention_count"] == 3
     assert data["status_counts"] == {"red": 2, "yellow": 1, "green": 1, "offline": 0}
     assert data["hosts_online"] == 4  # bob's host is not counted
+    assert data["butter"] == {"mood": "alarmed"}  # 2 red; bob's red host is not counted
     assert [h["name"] for h in data["hosts"]] == ["a-red", "b-red", "a-yellow", "zz-green"]
     for h in data["hosts"]:
         assert set(h) == HOST_KEYS

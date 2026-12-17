@@ -17,6 +17,7 @@ from django.urls import reverse
 from activity.models import StatusEvent
 from clusters.services import node_key
 from clusters.updates import latest_versions
+from hosts import butter
 from hosts.humanize import ago, clock, day, user_zone
 from hosts.models import Host
 from metrics.presenters import DEFAULT_RANGE, metrics_panel
@@ -315,7 +316,7 @@ def overview_context(user, now: datetime) -> dict[str, Any]:
     newest = max((h.last_seen_at for h in hosts if h.last_seen_at), default=None)
     events = StatusEvent.objects.owned_by(user).select_related("host", "cluster", "network")
     statuses = list(status_of.values())
-    return {
+    context = {
         "attention_count": sum(1 for s in statuses if s in NEEDS_ATTENTION)
         + sum(1 for c in clusters if c["status"] in NEEDS_ATTENTION),
         "updated_human": ago(newest, now),
@@ -333,6 +334,9 @@ def overview_context(user, now: datetime) -> dict[str, Any]:
         "network": network_summary(user, now, data),
         "activity": [activity_entry(e, now, data) for e in events[:OVERVIEW_ACTIVITY]],
     }
+    # Butter the Cat (hosts.butter): his mood from the statuses above, nothing else.
+    context["butter"] = {"mood": butter.overview_mood(context)}
+    return context
 
 
 def _container_sections(report: dict, findings: list[Finding]):

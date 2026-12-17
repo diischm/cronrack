@@ -119,7 +119,7 @@ def test_a_cluster_problem_sends_one_alert_to_its_owners_webhook(cluster, webhoo
         assert evaluate(cluster, NOW, node_down(cluster)) == 1
         assert evaluate(cluster, NOW + timedelta(minutes=1), node_down(cluster)) == 0
 
-    send.assert_called_once_with(GOOD_URL, "🔴 lab: Node node-a not ready")
+    send.assert_called_once_with(GOOD_URL, "🔴 lab: Node node-a not ready", mood=mock.ANY)
 
 
 def test_no_webhook_no_alert(cluster):

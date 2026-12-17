@@ -41,7 +41,11 @@
   returns. Check now on a card or a unit is unaffected.
 {% endcomment %}
 {% block content %}
-  <h1 class="g-only g-headline" id="g-overview-title">{% if not hosts %}No hosts yet{% elif attention_count %}{{ attention_count }} thing{{ attention_count|pluralize }} need{{ attention_count|pluralize:"s," }} you{% else %}All good{% endif %}</h1>
+  {# Butter the Cat beside the answer (components/butter.html). Glass only: Legacy keeps its own header. #}
+  <div class="overview-hello g-only">
+    {% include "components/butter.html" %}
+    <h1 class="g-only g-headline" id="g-overview-title">{% if not hosts %}No hosts yet{% elif attention_count %}{{ attention_count }} thing{{ attention_count|pluralize }} need{{ attention_count|pluralize:"s," }} you{% else %}All good{% endif %}</h1>
+  </div>
   {% if network %}{% include "components/network_strip.html" with network=network %}{% endif %}
   <template id="net-strip-template">{% include "components/network_strip.html" with blank=True %}</template>
   <template id="net-point-template">{% include "components/network_point.html" with point=None %}</template>

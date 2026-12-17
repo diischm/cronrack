@@ -620,3 +620,9 @@ html, body { overflow-x: hidden; }
 .net-facts { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); margin: var(--space-3) 0 0; }
 .net-facts dt { font-size: 13px; color: var(--text-faint); }
 .net-facts dd { margin: 0; font-weight: 700; }
+
+/* Butter the Cat beside the overview's answer (components/butter.html). Pixel art on a 40px
+   grid, shown at exactly 2x: a whole multiple keeps every pixel the same size, so he stays
+   sharp. The answer sits just above the line of his feet. No box, no glow, no motion. */
+.overview-hello { display: flex; align-items: flex-end; gap: var(--space-3); min-width: 0; }
+.butter { flex: none; width: 80px; height: 80px; image-rendering: pixelated; }

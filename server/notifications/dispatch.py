@@ -36,6 +36,7 @@ from django.utils import timezone
 
 from alerts import discord
 from clusters.models import Cluster
+from hosts import butter
 from hosts.humanize import user_zone
 from hosts.models import Host
 from network.models import Network
@@ -369,6 +370,8 @@ def deliver(subject: Subject, now: datetime | None = None) -> int:
     if in_quiet_hours(prefs, now):
         outbox.exclude(severity=RED).update(held_since=now)
 
+    # Butter's mood (or None), worked out before any row is marked sent; never raises.
+    mood = butter.for_message(prefs, now)
     with transaction.atomic():
         rows = list(outbox.select_for_update().order_by("pk"))
         if not rows or not discord.claim_cooldown(type(subject), subject.pk, now):
@@ -376,7 +379,7 @@ def deliver(subject: Subject, now: datetime | None = None) -> int:
         message = words.subject_message(subject.name, [_line(r) for r in rows])
         before = _mark_sent(rows)
     # After the transaction: the HTTP call (up to 5 s) never holds the database lock.
-    if not discord.send_discord(url, message):
+    if not discord.send_discord(url, message, mood=mood):
         _restore(before)
         return 0
     return 1
@@ -414,6 +417,7 @@ def send_quiet_bundles(now: datetime | None = None) -> int:
         if in_quiet_hours(prefs, now):
             continue
         url = prefs.discord_webhook_url if prefs else ""
+        mood = butter.for_message(prefs, now)  # before any row is marked sent; never raises
         with transaction.atomic():
             rows = [
                 r
@@ -434,7 +438,7 @@ def send_quiet_bundles(now: datetime | None = None) -> int:
             before = _mark_sent(rows)
         if not due:
             continue
-        if discord.send_discord(url, words.bundle_message(blocks.items())):
+        if discord.send_discord(url, words.bundle_message(blocks.items()), mood=mood):
             sent += 1
         else:
             _restore(before)

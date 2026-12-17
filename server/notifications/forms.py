@@ -35,6 +35,7 @@ class GeneralForm(forms.ModelForm):
             "quiet_hours_end",
             "digest_enabled",
             "digest_time",
+            "butter_in_discord",
             "sounds_enabled",
             "sound_volume",
         )

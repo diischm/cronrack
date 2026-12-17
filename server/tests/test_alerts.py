@@ -161,7 +161,9 @@ def test_a_problem_alerts_once_while_it_stays(
     monkeypatch.setattr("alerts.discord.ALERT_COOLDOWN_SECONDS", 0)
     sent = []
     start = timezone.now()
-    with mock.patch("alerts.discord.send_discord", side_effect=lambda u, t: sent.append(t) or True):
+    with mock.patch(
+        "alerts.discord.send_discord", side_effect=lambda u, t, mood=None: sent.append(t) or True
+    ):
         for minute, report in enumerate(
             [
                 make_report(failed_units=["x.service"]),  # opens: alert
@@ -233,7 +235,7 @@ def test_a_flapping_host_sends_at_most_one_message_per_cooldown(host, webhook):
     start = timezone.now()
     clock = {"now": start}
 
-    def record(url, text):
+    def record(url, text, mood=None):
         sent_at.append(clock["now"])
         return True
 

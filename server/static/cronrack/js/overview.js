@@ -1104,6 +1104,27 @@
     }
   }
 
+  // Butter the Cat (components/butter.html): show the mood from the JSON. Only the four
+  // server moods are accepted; anything else is "on_call". A failed refresh passes
+  // "offline" itself (worried). Never asleep unless the server said so.
+  const BUTTER_MOODS = ["asleep", "awake", "on_call", "alarmed"];
+  function setButter(mood, offline) {
+    const img = byId("butter");
+    const moods = byId("butter-moods");
+    if (!img || !moods) {
+      return;
+    }
+    const known = offline ? "offline" : BUTTER_MOODS.includes(mood) ? mood : "on_call";
+    const choice =
+      moods.querySelector('[data-mood="' + known + '"]') || moods.querySelector('[data-mood="on_call"]');
+    if (!choice || img.dataset.mood === choice.dataset.mood) {
+      return;
+    }
+    img.src = choice.dataset.src;
+    img.alt = choice.dataset.alt;
+    img.dataset.mood = choice.dataset.mood;
+  }
+
   // --- The refresh ----------------------------------------------------------------------------------
 
   // Stable view-transition names on the server-rendered units and cards (CSSOM).
@@ -1148,6 +1169,7 @@
       data = await load();
     } catch (e) {
       showFailed(true); // keep the current content, try again on the next tick
+      setButter(null, true);
       return;
     }
     showFailed(false);
@@ -1219,6 +1241,7 @@
 
     function swap() {
       renderHead(data, hosts.length);
+      setButter(data.butter && data.butter.mood); // with the headline, never ahead of it
       renderNetwork(data.network);
       pressChips();
       if (units) {

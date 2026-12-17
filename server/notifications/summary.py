@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from django.utils import timezone
 
 from alerts import discord
+from hosts import butter
 from hosts.humanize import user_zone
 from notifications import text as words
 from notifications.models import FindingState
@@ -44,6 +45,7 @@ def send_daily_summaries(now: datetime | None = None) -> int:
         local = now.astimezone(user_zone(prefs.timezone))
         if local.time() < prefs.digest_time or prefs.digest_sent_on == local.date():
             continue
+        mood = butter.for_message(prefs, now)  # never raises
         # Claim today's summary with one UPDATE, so two processes can't both send it.
         claimed = (
             Prefs.objects.filter(pk=prefs.pk)
@@ -55,6 +57,10 @@ def send_daily_summaries(now: datetime | None = None) -> int:
         groups = _items(prefs.owner_id, now)
         if not groups:
             continue
-        discord.send_discord(prefs.discord_webhook_url, words.summary_message(groups))
+        discord.send_discord(
+            prefs.discord_webhook_url,
+            words.summary_message(groups),
+            mood=mood,
+        )
         sent += 1
     return sent

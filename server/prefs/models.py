@@ -40,6 +40,8 @@ class Prefs(models.Model):
     digest_time = models.TimeField(default=time(9, 0))
     # The user's local date of the last daily summary, so a pass sends it once a day.
     digest_sent_on = models.DateField(null=True, blank=True, editable=False)
+    # Butter the Cat's picture on Discord messages (hosts.butter). On by default.
+    butter_in_discord = models.BooleanField(default=True)
     sounds_enabled = models.BooleanField(default=False)
     sound_volume = models.PositiveSmallIntegerField(default=40, validators=[MaxValueValidator(100)])
     # Off by default: CronRack contacts the internet only if the user asks for it.

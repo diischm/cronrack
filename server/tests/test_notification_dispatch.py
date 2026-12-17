@@ -40,7 +40,7 @@ def sent(monkeypatch):
     """Every Discord message, in order. The cooldown is off unless a test turns it on."""
     out: list[str] = []
 
-    def fake(url, text):
+    def fake(url, text, mood=None):
         assert url == GOOD_URL
         out.append(text)
         return True
@@ -93,7 +93,7 @@ def test_crossing_into_red_escalates_the_same_row_once(push, sent):
     assert not any("Resolved" in text for text in sent)
 
 
-def test_the_fingerprint_never_contains_the_value(push):
+def test_the_fingerprint_never_contains_the_value(push, sent):
     push(minutes(0), **disk(91))
     first = FindingState.objects.get().fingerprint
     push(minutes(1), **disk(96))
@@ -172,13 +172,15 @@ def test_a_quiet_flap_reopen_stays_quiet_on_later_reports(push, sent):
 
 
 def test_a_failed_send_is_kept_and_retried(push, sent, monkeypatch):
-    monkeypatch.setattr("alerts.discord.send_discord", lambda url, text: False)
+    monkeypatch.setattr("alerts.discord.send_discord", lambda url, text, mood=None: False)
     push(minutes(0), failed_units=["x.service"])
     row = FindingState.objects.get()
     assert row.announce == "open"  # still in the outbox
     assert row.announced_severity == ""
 
-    monkeypatch.setattr("alerts.discord.send_discord", lambda url, text: sent.append(text) or True)
+    monkeypatch.setattr(
+        "alerts.discord.send_discord", lambda url, text, mood=None: sent.append(text) or True
+    )
     assert dispatch.deliver_pending(minutes(2)) == 1
     assert sent == ["🔴 nas: x.service failed"]
 

@@ -543,6 +543,9 @@
 [data-skin="glass"] .g-headline { margin: 0 0 calc(14px - var(--g-section)); font-size: 22px; font-weight: 700;
   letter-spacing: -0.02em; line-height: 1.2; color: var(--g-text); }
 [data-skin="glass"] .refresh-failed { color: var(--g-text); font-weight: 600; }
+/* Butter sits on the answer's line; the line keeps the answer's spacing to what follows. */
+[data-skin="glass"] .overview-hello { margin: 0 0 calc(14px - var(--g-section)); }
+[data-skin="glass"] .overview-hello .g-headline { margin: 0 0 4px; }
 /* Phones: "+ Add host" is on the chips row, so the top bar's copy goes when that row exists
    (no hosts yet: no chips, the key stays). No Check all key on the overview. */
 @media (max-width: 899.98px) {
