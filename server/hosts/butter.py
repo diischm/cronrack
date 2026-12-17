@@ -1,7 +1,7 @@
 """Butter the Cat: CronRack's mascot, whose face says how things are.
 
-One rule, used by the overview (page and JSON) and by Discord messages, so both always
-agree. It reads the same statuses the overview shows: hosts, clusters and the network.
+One rule for the overview (page and JSON). It reads the same statuses the overview shows:
+hosts, clusters and the network. Discord uses message_mood instead (below).
 
 Moods, worst first (the first that matches wins):
 - alarmed: 2+ subjects red, or 2+ offline (likely an outage), or 1+ red while 3+ need you.
@@ -11,6 +11,10 @@ Moods, worst first (the first that matches wins):
 
 Fails closed: an unknown status, or any error while working the mood out, gives on_call,
 never asleep. A calm cat that is wrong is worse than a worried one that is wrong.
+
+In Discord his face is about that one message, not the overview (message_mood): happy when
+it all resolved, sad for a problem, alarmed for a red one. Fails closed to sad, never happy.
+Happy and sad are Discord-only: the overview never shows them.
 """
 
 import logging
@@ -36,6 +40,27 @@ ALT = {
     AWAKE: "Butter the Cat, awake",
     ON_CALL: "Butter the Cat, on call",
     ALARMED: "Butter the Cat, alarmed",
+}
+
+# Discord-only faces. Their pictures exist only as static/cronrack/img/butter/discord/<name>.png
+# (and a 40 px copy for the drawing's record).
+HAPPY = "happy"
+SAD = "sad"
+DISCORD_FILES = {**FILES, HAPPY: "happy", SAD: "sad"}
+DISCORD_ALT = {**ALT, HAPPY: "Butter the Cat, happy", SAD: "Butter the Cat, sad"}
+
+# What for_message returns when Butter is on: alerts.discord then picks his face from the
+# message itself (message_mood). A marker, not a mood: it has no picture.
+PER_MESSAGE = "per_message"
+
+# A message's tone (alerts.discord.TONES) -> his face. Unknown tones are sad. The tone names
+# are spelled out because alerts.discord imports this module; a test keeps both in step.
+MOOD_BY_TONE = {
+    "resolved": HAPPY,
+    "test": HAPPY,
+    "info": SAD,
+    "yellow": SAD,
+    "red": ALARMED,
 }
 
 # Thresholds for alarmed.
@@ -106,40 +131,22 @@ def overview_mood(context: Mapping[str, Any]) -> str:
         return ON_CALL
 
 
-def owner_mood(owner_id: int, now: datetime) -> str:
-    """The owner's mood right now, for a Discord message. Only the owner's own data."""
-    # Imported here: these modules import a lot, and hosts.presenters imports this one.
-    try:
-        from django.contrib.auth import get_user_model
-
-        from clusters.models import Cluster
-        from clusters.presenters import cluster_status
-        from hosts.models import Host
-        from hosts.presenters import OwnerData
-        from network.presenters import network_summary
-
-        owner = get_user_model()(pk=owner_id)
-        data = OwnerData(owner)
-        statuses = [data.status(h, now) for h in Host.objects.filter(owner_id=owner_id)]
-        statuses += [
-            cluster_status(c, now, data)["status"]
-            for c in Cluster.objects.filter(owner_id=owner_id)
-        ]
-        statuses += network_status(network_summary(owner, now, data, with_trend=False))
-        return mood(statuses)
-    except Exception:
-        logger.exception("Butter's mood could not be worked out")
-        return ON_CALL
+def message_mood(tone) -> str:
+    """His face for one Discord message of this tone. Pure: reads nothing else."""
+    if not isinstance(tone, str):
+        return SAD
+    return MOOD_BY_TONE.get(tone, SAD)
 
 
-def for_message(prefs, now: datetime) -> str | None:
-    """Butter's mood for a Discord message to the owner of these prefs; None when they
-    turned Butter off in Settings > Notifications (the message then goes out as before).
-    Never raises: a message must go out even if Butter can't be worked out."""
+def for_message(prefs, now: datetime | None = None) -> str | None:
+    """PER_MESSAGE when the owner of these prefs has Butter in Discord on; None when they
+    turned him off in Settings > Notifications (the message then goes out without him).
+    Never raises: when the switch can't be read he is shown (his face still fails closed).
+    `now` is unused; kept so the callers stay as they are."""
     try:
         if prefs is None or not prefs.butter_in_discord:
             return None
-        return owner_mood(prefs.owner_id, now)
+        return PER_MESSAGE
     except Exception:
-        logger.exception("Butter's mood could not be worked out")
-        return ON_CALL
+        logger.exception("The Butter in Discord switch could not be read")
+        return PER_MESSAGE
