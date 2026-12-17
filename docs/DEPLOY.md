@@ -101,7 +101,7 @@ echo "192.0.2.50 cronrack.home.lan" | sudo tee -a /etc/hosts
 ```
 
 Phones can't do that, so use router DNS or Tailscale for them. With Tailscale, install
-it on the server (`curl -fsSL https://tailscale.com/install.sh | sh`, then
+it on the server (follow Tailscale's own Linux install instructions, then
 `sudo tailscale up`), turn on MagicDNS in the Tailscale admin console, and use the
 name shown by `tailscale status`.
 
@@ -297,9 +297,18 @@ SSH to the host, go to the folder with `cronrack-ca.crt` (your home folder after
 and paste the `--ca-file` command from the Add host page. It looks like this:
 
 ```bash
-curl -fsSL --cacert cronrack-ca.crt https://cronrack.home.lan/agent/install.sh \
-  | sudo bash -s -- --server https://cronrack.home.lan --ca-file cronrack-ca.crt
+SERVER=https://cronrack.home.lan
+HASH=<the agent package SHA-256 shown on the Add host page>
+f=$(mktemp) \
+  && curl -fsSL --cacert cronrack-ca.crt "$SERVER/agent/install.sh" -o "$f" \
+  && less "$f" \
+  && sudo bash "$f" --server "$SERVER" --ca-file cronrack-ca.crt --expect-sha256 "$HASH"; rm -f "$f"
 ```
+
+It downloads the installer to a private temporary file, opens it in `less` so you can read
+it (press `q` to go on), runs it, and deletes the file. The hash is the one your server
+reports; to check it independently, see
+[trust-the-agent.md](trust-the-agent.md#installing-it-the-verifiable-way).
 
 `--cacert` makes curl trust your server's CA while downloading; `--ca-file` makes the
 installer copy it to `/etc/cronrack/ca.crt` for the agent. The installer:
@@ -351,16 +360,28 @@ host's page shows the agent's version next to the server's.
 On the host, run:
 
 ```bash
-sudo curl -fsSL --cacert /etc/cronrack/ca.crt https://cronrack.home.lan/agent/install.sh \
-  | sudo bash -s -- --server https://cronrack.home.lan --upgrade
+SERVER=https://cronrack.home.lan
+HASH=<the new agent package SHA-256>
+f=$(mktemp) \
+  && sudo curl -fsSL --cacert /etc/cronrack/ca.crt "$SERVER/agent/install.sh" > "$f" \
+  && less "$f" \
+  && sudo bash "$f" --server "$SERVER" --upgrade --expect-sha256 "$HASH"; rm -f "$f"
 ```
+
+The new hash is in the release notes for that version (from v0.1.0), or build it from
+source ([trust-the-agent.md](trust-the-agent.md#installing-it-the-verifiable-way)). Your
+server also serves it at `$SERVER/agent/download/cronrack-agent.tar.gz.sha256`, but that is
+only the server's own word.
 
 - `--cacert /etc/cronrack/ca.crt` is the CA the installer copied there during the
   install, so you don't need `cronrack-ca.crt` again. `/etc/cronrack` is readable only by
-  root and the agent, which is why the **curl** runs with `sudo` too.
+  root and the agent, which is why the **curl** runs with `sudo` too. Its output goes to
+  `> "$f"` rather than `-o "$f"` on purpose: your shell writes the file, because on most
+  distributions (`fs.protected_regular`) even root may not open another user's file in
+  `/tmp` for writing.
 - If your server has a publicly trusted certificate (e.g. Tailscale, Option A in the
-  README), there is no `/etc/cronrack/ca.crt`: leave out `sudo` and `--cacert` before the
-  `|`, as in your install command.
+  README), there is no `/etc/cronrack/ca.crt`: leave out `sudo` and `--cacert` in the
+  `curl` line, as in your install command.
 - `--server` must be the server the agent already uses (`server_url` in
   `/etc/cronrack/agent.toml`). Upper or lower case, a trailing `/` and an explicit `:443`
   don't matter; anything else does.
@@ -468,9 +489,15 @@ A re-run without `--ca-file` keeps using `/etc/cronrack/ca.crt` from the last in
 ### 2.7 Uninstall
 
 ```bash
-curl -fsSL --cacert cronrack-ca.crt https://cronrack.home.lan/agent/install.sh \
-  | sudo bash -s -- --uninstall
+SERVER=https://cronrack.home.lan
+f=$(mktemp) \
+  && curl -fsSL --cacert cronrack-ca.crt "$SERVER/agent/install.sh" -o "$f" \
+  && less "$f" \
+  && sudo bash "$f" --uninstall; rm -f "$f"
 ```
+
+`--uninstall` downloads nothing, so it needs no hash. `deploy/uninstall.sh` (served at
+`$SERVER/agent/uninstall.sh`) does the same and can be fetched the same way.
 
 This stops and removes the service, `/opt/cronrack-agent` and the `cronrack` user. It asks
 before deleting `/etc/cronrack` (your config with the token, and the CA certificate). If
@@ -729,8 +756,8 @@ the state the previous one left.
 | 7 | Docker installed later | Install Docker, re-run; answer `y`, then re-run and press Enter, then re-run and answer `n` | First question ends in `[y/N]`; `y` installs the read-only Docker proxy (`/etc/systemd/system/cronrack-docker-proxy.socket` and `.service`, `[docker] enabled = true`) and `id cronrack` still shows no docker group; the next question is "Docker access is on. Keep it? [Y/n]" and Enter keeps it; `n` removes the proxy; the service is started every time |
 | 7a | **`--upgrade`, already current** | Run the `--upgrade` command from 2.5 | "Already up to date (X.Y.Z)"; exit 0; `systemctl status` shows the service was not restarted |
 | 7b | **`--upgrade` after a server update that changed the agent** | Update the server (3.1), run the `--upgrade` command | No questions; "Upgraded the CronRack agent: old -> new"; `agent.toml` unchanged (`sudo sha256sum` before and after); Docker drop-in unchanged; `/opt/cronrack-agent/INSTALLED` has the new version; host page shows the new agent version |
-| 7c | `--upgrade` from a script | `ssh host 'sudo curl ... \| sudo bash -s -- --server ... --upgrade'; echo $?` (no terminal) | Works the same, exit 0 |
-| 8 | **`--uninstall`, keep config** | `... \| sudo bash -s -- --uninstall`, answer `n` | Agent and Docker proxy stopped and disabled; their unit files and drop-ins removed; `/opt/cronrack-agent` and `/run/cronrack` gone; `cronrack` user and group gone; `/etc/cronrack` kept as `root:root`; a "Removed:" list at the end |
+| 7c | `--upgrade` from a script | `ssh host 'f=$(mktemp) && sudo curl ... > "$f" && sudo bash "$f" --server ... --upgrade --expect-sha256 ...; rm -f "$f"'; echo $?` (no terminal, no `less`) | Works the same, exit 0 |
+| 8 | **`--uninstall`, keep config** | The 2.7 command, answer `n` | Agent and Docker proxy stopped and disabled; their unit files and drop-ins removed; `/opt/cronrack-agent` and `/run/cronrack` gone; `cronrack` user and group gone; `/etc/cronrack` kept as `root:root`; a "Removed:" list at the end |
 | 9 | Reinstall over a kept config | Run the install command | No token question; `agent.toml` and `ca.crt` back to `root:cronrack` 640; agent connects |
 | 10 | **`--uninstall`, delete config** | `--uninstall`, answer `y` | `/etc/cronrack`, `/opt/cronrack-agent` and the user are all gone |
 

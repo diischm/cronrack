@@ -8,8 +8,10 @@ command you can copy. CronRack never runs anything in your cluster.
 It is built k3s-first (tested on a two-node k3s cluster: one server node, one worker node
 on the same LAN) and works on other Kubernetes distributions where that is easy.
 
-This page has no YAML on purpose: it describes exactly what the agent needs, so you can
-write the ServiceAccount, ClusterRole and binding yourself.
+The ServiceAccount, ClusterRole and binding the agent needs are in one reviewed reference
+manifest, [`deploy/k8s/cronrack-agent-rbac.yaml`](../deploy/k8s/cronrack-agent-rbac.yaml).
+You read it and apply it yourself; the installer never touches your cluster. Section 3
+explains every line.
 
 ---
 
@@ -86,12 +88,23 @@ list sizes are capped), and every page shows it as plain text.
 
 ## 3. The RBAC the agent needs
 
-Create, in a namespace of your choice (for example `monitoring`):
+The reference manifest
+[`deploy/k8s/cronrack-agent-rbac.yaml`](../deploy/k8s/cronrack-agent-rbac.yaml) has all of
+it. Read it, change the namespace if you want another one, then apply it:
 
-1. a **ServiceAccount** for the agent, for example `cronrack-agent`;
+```bash
+kubectl create namespace monitoring
+kubectl apply -f deploy/k8s/cronrack-agent-rbac.yaml
+```
+
+A guard test fails if the manifest ever grants more than the table in 3.1. It has, in the
+namespace `monitoring`:
+
+1. a **ServiceAccount** `cronrack-agent` (no token is mounted into any pod);
 2. a **ClusterRole** with exactly the rules below. It has to be a *Cluster*Role, because
    nodes are not namespaced and the agent lists pods in every namespace;
-3. a **ClusterRoleBinding** that binds that ClusterRole to that ServiceAccount;
+3. a **ClusterRoleBinding** that binds that ClusterRole (`cronrack-agent-read`) to that
+   ServiceAccount;
 4. a **token** for the ServiceAccount (section 3.2).
 
 ### 3.1 The rules
@@ -148,7 +161,12 @@ On **every** node you want to see as a Kubernetes node, add `--k8s` to the usual
 command. It asks nothing and needs no token:
 
 ```bash
-curl -fsSL https://<cronrack-server>/agent/install.sh | sudo bash -s -- --server https://<cronrack-server> --k8s
+SERVER=https://<cronrack-server>
+HASH=<the agent package SHA-256 shown on the Add host page>
+f=$(mktemp) \
+  && curl -fsSL "$SERVER/agent/install.sh" -o "$f" \
+  && less "$f" \
+  && sudo bash "$f" --server "$SERVER" --expect-sha256 "$HASH" --k8s; rm -f "$f"
 ```
 
 (If your CronRack server uses its own CA, add `--cacert` and `--ca-file` as in
@@ -160,7 +178,12 @@ refuses the `--k8s` options.)
 On **one** server node, use `--k8s-cluster-view` instead (it implies `--k8s`):
 
 ```bash
-curl -fsSL https://<cronrack-server>/agent/install.sh | sudo bash -s -- --server https://<cronrack-server> --k8s-cluster-view
+SERVER=https://<cronrack-server>
+HASH=<the agent package SHA-256 shown on the Add host page>
+f=$(mktemp) \
+  && curl -fsSL "$SERVER/agent/install.sh" -o "$f" \
+  && less "$f" \
+  && sudo bash "$f" --server "$SERVER" --expect-sha256 "$HASH" --k8s-cluster-view; rm -f "$f"
 ```
 
 It then:
@@ -207,6 +230,9 @@ kubectl auth can-i get secrets -A --as=system:serviceaccount:<namespace>:<servic
 ```
 
 The first should show exactly the rules from section 3.1. The second **must** answer `no`.
+`--as` checks the RBAC rules through your admin account. To check the token itself, with no
+admin rights involved, see
+[trust-the-agent.md, "Verify it yourself"](trust-the-agent.md#verify-it-yourself).
 
 Then ask the agent itself, on the cluster-view node:
 

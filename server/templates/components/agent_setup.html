@@ -29,6 +29,22 @@
       <button type="button" class="btn btn--sm js-copy" aria-controls="install-command">Copy command</button>
     </div>
     <pre class="code code--wrap" id="install-command">{{ install_command }}</pre>
+    <p class="muted">It saves the installer to a private temporary file and opens it in
+      <span class="mono">less</span> so you can read it first. Press <kbd>q</kbd> when you're done: the
+      installer then runs, shows what it will change and asks <span class="mono">Continue? [Y/n]</span>.
+      Answer <kbd>n</kbd> there to stop without changing anything.</p>
+
+    <div class="install-hash" role="group" aria-labelledby="package-sha256-label">
+      <div class="code-head">
+        <h4 class="install-step__title install-step__title--sub" id="package-sha256-label">Agent package SHA-256</h4>
+        <button type="button" class="btn btn--sm js-copy" aria-controls="package-sha256">Copy hash</button>
+      </div>
+      <pre class="code code--wrap" id="package-sha256" translate="no">{{ package_sha256 }}</pre>
+      <p class="muted">This is the hash your server reports. Compare it with the agent hash on the
+        <a href="https://github.com/diischm/cronrack/releases" rel="noopener noreferrer">GitHub release</a>
+        for your version, or build from source and compare.
+        <a href="https://github.com/diischm/cronrack/blob/main/docs/trust-the-agent.md#installing-it-the-verifiable-way" rel="noopener noreferrer">How to verify the agent (on GitHub)</a></p>
+    </div>
 
     <button type="button" class="btn btn--sm show-more js-disclosure" aria-controls="install-caddy" aria-expanded="true" hidden>
       <svg class="show-more__chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>

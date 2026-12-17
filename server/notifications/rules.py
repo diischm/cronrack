@@ -158,7 +158,7 @@ _SPECS = (
     _spec("systemd.unit_failed", S, "Service failed", "A systemd service stopped with an error",
           search="unit timer"),
     _spec("docker.container_exited_error", S, "Container stopped",
-          "A container exited with an error", search="docker exit crash"),
+          "A container crashed in the last 24 hours", search="docker exit crash"),
     _spec("docker.container_restarting", S, "Container restarting",
           "A container keeps restarting", search="docker crash loop"),
     _spec("docker.container_unhealthy", S, "Container unhealthy",

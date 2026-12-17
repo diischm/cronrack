@@ -1,6 +1,7 @@
 """Running behind Caddy in docker compose: /healthz, proxy trust, domain settings and
 the install command the "Add host" page shows."""
 
+import html as html_lib
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import pytest
 from django.test import Client, override_settings
 
 from .sample import make_report
+from .test_install_snippet import install_snippet
 
 pytestmark = pytest.mark.django_db
 
@@ -158,20 +160,14 @@ def add_host_page(client) -> str:
 
 
 def test_install_command_uses_https_domain(domain_client):
-    html = add_host_page(domain_client)
-    assert (
-        "curl -fsSL https://cronrack.lan/agent/install.sh"
-        " | sudo bash -s -- --server https://cronrack.lan"
-    ) in html
+    html = html_lib.unescape(add_host_page(domain_client))
+    assert install_snippet("https://cronrack.lan") in html
     assert "http://cronrack.lan" not in html
 
 
 def test_install_command_has_a_ca_file_variant(domain_client):
     html = add_host_page(domain_client)
-    assert (
-        "curl -fsSL --cacert cronrack-ca.crt https://cronrack.lan/agent/install.sh"
-        " | sudo bash -s -- --server https://cronrack.lan --ca-file cronrack-ca.crt"
-    ) in html
+    assert install_snippet("https://cronrack.lan", ca=True) in html_lib.unescape(html)
     # Where to get Caddy's root certificate (">" is escaped in HTML).
     assert (
         "docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt"

@@ -17,6 +17,7 @@ from hosts.models import AgentToken, Host, hash_token
 from .icons import shown, status_icon
 from .rotate import post_rotate
 from .sample import make_report
+from .test_install_snippet import install_snippet
 
 pytestmark = pytest.mark.django_db
 
@@ -51,11 +52,8 @@ def test_add_host_shows_the_token_once(alice_client: Client, alice, caplog):
     host = Host.objects.get(owner=alice, name="pi-01")
     token = token_from(response)
     html = html_lib.unescape(response.content.decode())
-    # The one-line install command for this server (the token is NOT part of it) ...
-    assert (
-        "curl -fsSL http://testserver/agent/install.sh | sudo bash -s -- "
-        "--server http://testserver" in html
-    )
+    # The install snippet for this server (the token is NOT part of it) ...
+    assert install_snippet("http://testserver") in html
     # ... the token to paste at the prompt, and the manual agent.toml fallback (which
     # leaves the token out: it is shown exactly once).
     assert html.count(token) == 1
