@@ -82,6 +82,8 @@ jobs:
 
       - run: pip-audit -r requirements-dev.txt
 
+      - run: pip-audit -r scripts/ci/pr-bouncer-requirements.txt
+
   tests:
     name: Tests (pytest)
     runs-on: ubuntu-24.04
