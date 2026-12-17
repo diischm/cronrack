@@ -282,84 +282,61 @@ def test_timers_css_hides_last_run_only_in_narrow_collapsed_panels():
 # --- layout hooks --------------------------------------------------------------------------
 
 
-def test_overview_splits_into_two_columns_only_with_activity(alice_client: Client, alice):
+def test_overview_main_column_comes_before_the_rail(alice_client: Client, alice):
     host = make_host(alice, "nas", "green", make_report())
-    assert 'class="overview-body"' in alice_client.get("/").content.decode()
+    html = alice_client.get("/").content.decode()
+    assert 'id="away-empty">' in html  # no activity yet: the rail says so, it stays
 
     StatusEvent.objects.create(host=host, old_status="yellow", new_status="green")
     html = alice_client.get("/").content.decode()
-    assert 'class="overview-body overview-body--split"' in html
-    # DOM order = visual order: the rack comes before "While you were away".
+    assert 'id="away-empty" hidden>' in html
+    # DOM order = visual order: the hosts table comes before "While you were away".
     assert html.index('id="rack"') < html.index('id="away-title"')
 
 
-def test_overview_hosts_heading_is_for_screen_readers_only(alice_client: Client, alice):
+def test_overview_section_headings_are_for_screen_readers_only(alice_client: Client, alice):
     make_host(alice, "nas", "green", make_report())
     html = alice_client.get("/").content.decode()
-    hosts = html[html.index('<section class="overview-hosts"') :]
-    # The first thing in the section: an <h2> nobody sees in Legacy (Glass shows it, with
-    # the count, which is .g-only so Legacy never reads it), then Glass's filter chips and
-    # their announcer (.g-only: display none in Legacy), then the chassis.
-    assert re.match(
-        r'<section class="overview-hosts" id="overview-hosts" aria-labelledby="hosts-title">\s*'
-        r'<h2 class="visually-hidden overview-hosts__title" id="hosts-title">Hosts'
-        r'<span class="section-count g-only" id="hosts-count"> 1</span></h2>\s*'
-        r'<div class="g-hosts-bar g-only">\s*'
-        r'<div class="g-chips" id="host-filter" role="group" aria-label="Filter hosts by status">'
-        r'.*?</div>\s*<a class="btn btn--primary g-add-host"[^>]*>\+ Add host</a>\s*</div>\s*'
-        r'<p class="visually-hidden g-only" id="host-filter-status"[^>]*></p>\s*'
-        r'<div class="rack-chassis surface" id="hosts-rack-chassis">',
-        hosts,
-        re.DOTALL,
-    )
-    assert '<h2 class="section-title desk-only">Hosts</h2>' not in html
+    for title in ("problems-title", "hosts-title", "totals-title", "away-title"):
+        assert re.search(f'<h2 class="visually-hidden" id="{title}">', html), title
+    assert '<h2 class="section-title' not in html
 
 
 def test_layout_css_uses_one_page_width_and_no_order_trick():
     pages = (STATIC / "css/pages.css").read_text()
     tokens = (STATIC / "css/tokens.css").read_text()
     assert "--page-max: 1600px;" in tokens
-    assert "--page-pad: var(--space-8);" in tokens
-    assert "max-width: calc(var(--page-max) + 2 * var(--page-pad))" in pages
-    assert ":root { --page-pad: 48px; }" in pages
     assert not re.search(r"(?<![\w-])order:", pages)
-    assert "grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)" in pages
-    components = (STATIC / "css/components.css").read_text()
-    assert "repeat(4, minmax(0, 1fr))" in components
-    assert "align-items: stretch" in components
+    assert "grid-template-columns: minmax(0, 1fr) 320px" in pages  # main + rail from 1200px
 
 
-def test_detail_header_is_a_server_unit(alice_client: Client, alice):
+def test_detail_header_is_one_row_of_words_and_keys(alice_client: Client, alice):
     host = make_host(alice, "nas", "green", make_report())
     html = alice_client.get(f"/hosts/{host.pk}/").content.decode()
-    header = html[html.index('<header class="host-rack') :]
+    header = html[html.index('<header class="host-unit">') :]
     header = header[: header.index("</header>")]
 
-    assert header.count('class="rack-ear"') == 2
-    assert header.count('class="rack-screw"') == 4
-    unit = header[header.index('<div class="host-unit">') :]
-    # Front panel order: back key, lamp, name + icon, meta, keys, vents.
+    assert "rack-ear" not in header and "lamp" not in header and "vents" not in header
+    # Order: back key, name + status word, meta, keys.
     order = [
         'aria-label="Back"',
-        "lamp--green",
         'class="page-title host-unit__name">nas</h1>',
-        "status-icon--good",
+        '<span class="st st--green">OK</span>',
         "Last report",
         "Check now",
         "Host settings",
-        "host-unit__vents",
     ]
-    positions = [unit.index(part) for part in order]
+    positions = [header.index(part) for part in order]
     assert positions == sorted(positions)
 
 
-def test_offline_header_keeps_the_disabled_check_now_and_no_icon(alice_client: Client, alice):
+def test_offline_header_keeps_the_disabled_check_now_and_says_offline(alice_client: Client, alice):
     host = make_silent_host(alice, "edge-pi")
     html = alice_client.get(f"/hosts/{host.pk}/").content.decode()
-    header = html[html.index('<header class="host-rack') :]
+    header = html[html.index('<header class="host-unit">') :]
     header = header[: header.index("</header>")]
 
     assert "status-icon" not in header
-    assert "lamp--off" in header
+    assert '<span class="st st--offline">Offline</span>' in header
     assert 'aria-disabled="true" aria-describedby="check-offline-note"' in header
     assert 'id="check-offline-note">Check now needs the agent online</p>' in header

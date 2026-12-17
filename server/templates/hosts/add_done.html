@@ -18,7 +18,7 @@
 
   {% comment %}
     Step 3 (add-host.js): polls /api/v1/hosts/<id>/status.json every 3s while the tab is
-    visible. The first report swaps the loader for the host's lamp + "Connected", marks the
+    visible. The first report swaps the loader for "Connected" + the host's status word, marks the
     steps done, shows "Go to host" (href built from data-host-id, a number, and checked
     against /^\/hosts\/\d+\/$/) and a toast. After 10 minutes without a report it stops and
     shows the agent commands + "Keep waiting". data-host-id is the only data attribute
@@ -30,8 +30,7 @@
     <h2 class="section-title" id="connect-title" tabindex="-1">Connect</h2>
     <div class="connect__state">
       <div class="connect__signal">
-        <div class="loader surface" id="connect-loader" aria-hidden="true"><span></span><span></span><span></span></div>
-        <span class="connect__lamp" id="connect-lamp" hidden></span>
+        <div class="loader" id="connect-loader" aria-hidden="true"><span></span><span></span><span></span></div>
       </div>
       <div class="connect__text" role="status">
         <p class="connect__line" id="connect-line">Waiting for <strong class="install__name" id="connect-name">{{ host.name }}</strong> to check in…</p>

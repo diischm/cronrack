@@ -8,7 +8,7 @@ from django.urls import clear_url_caches
 
 import cronrack.urls
 
-URL = "/static/cronrack/js/host-preview.js"
+URL = "/static/cronrack/js/overview.js"
 
 
 def rebuild_urls():

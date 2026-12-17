@@ -14,7 +14,6 @@ from django.utils import timezone
 from activity.models import StatusEvent
 from hosts.models import AgentToken, Host, hash_token
 
-from .icons import shown, status_icon
 from .rotate import post_rotate
 from .sample import make_report
 from .test_install_snippet import install_snippet
@@ -183,6 +182,8 @@ HOST_KEYS = {
     "meters",
     # Kubernetes: server | agent | node, or None.
     "k8s_role",
+    # Console host row: the CPU line (numbers-only path) and the meters by key.
+    "cpu_spark", "meter_by_key",
     # Glass v8: the one short line (hosts.presenters.short_summary).
     "summary",
 }  # fmt: skip
@@ -190,8 +191,10 @@ OVERVIEW_KEYS = {
     "attention_count", "updated_human", "hosts", "activity",
     # Phase 6b: the desktop summary tiles.
     "status_counts", "hosts_online",
-    # Kubernetes clusters (own list: overview.js replaces the host rack).
+    # Kubernetes clusters (own rows after the hosts).
     "clusters",
+    # Console: the problems table and the rail's totals.
+    "problems", "totals",
     # The network strip, or None without network data.
     "network",
     "butter",
@@ -342,24 +345,14 @@ def test_silent_host_is_offline_everywhere(alice_client: Client, alice):
     assert card["status"] == status["status"] == "offline"
     assert card["status_label"] == "Offline"
     assert card["issues"] == []  # "Offline · last report …" says it, no issue line repeats it
+    assert '<span class="st st--offline">Offline</span>' in overview
+    assert "No report for 28 h" in overview  # the problems row
+    header = detail[detail.index('<header class="host-unit">') :]
+    header = header[: header.index("</header>")]
+    assert '<span class="st st--offline">Offline</span>' in header
+    assert "Last report 28 h ago" in header
     for html in (overview, detail):
-        assert "lamp--off" in html
-        assert (
-            '<strong>Offline</strong><span class="offline-note__sep"> · </span>last report 28 h ago'
-            in html
-        )
-        # No status icon (issue rows on the detail page keep their severity icons). Glass's
-        # attention card says "Offline" in words next to its grey dot: that one is expected.
-        without_card = re.sub(
-            r'<span class="g-attn__offline">.*?<span class="visually-hidden">Offline</span></span>',
-            "",
-            shown(html),
-            flags=re.DOTALL,
-        )
-        assert not re.search(
-            r'<span class="visually-hidden">(All good|Needs you|Heads up|Offline)</span>',
-            without_card,
-        )
+        assert "lamp" not in html
     assert Host.objects.get(pk=host.pk).status == "green"  # reading never writes
 
 
@@ -458,16 +451,12 @@ def test_overview_html_and_json_agree_on_offline(alice_client: Client, alice):
 
     statuses = {h["name"]: h["status"] for h in data["hosts"]}
     assert statuses == {"edge-pi": "offline", "nas": "green"}
-    # edge-pi only: its unit's Legacy link (Glass has no lamp on a unit: the gradient shows the
-    # status; none on a card: words). The "Hosts online" tile is a summary, with an icon.
-    assert html.count("lamp--off") == 1
-    assert (
-        '<strong>Offline</strong><span class="offline-note__sep"> · </span>last report 28 h ago'
-        in html
-    )
-    assert "<strong>Offline</strong> · 1 host" in html
-    # nas keeps its icon, once per face (Legacy link and Glass button).
-    assert len(re.findall(status_icon("good", "All good"), shown(html))) == 2
+    # The status is a word in each row; only edge-pi is a problem.
+    # edge-pi's row and its problems row; nas says OK.
+    assert html.count('<span class="st st--offline">Offline</span>') == 2
+    assert html.count('<span class="st st--green">OK</span>') == 1
+    assert html.count('<tr class="prob prob--offline">') == 1
+    assert "lamp" not in html
 
 
 def test_waiting_and_maintenance_win_over_offline(alice_client: Client, alice):
@@ -503,20 +492,20 @@ def test_overview_has_phone_and_desktop_pieces(alice_client: Client, alice):
     assert response.status_code == 200
     # Shared by both layouts
     assert "2 things need you" in html
-    assert 'class="bottom-nav seg-track well"' in html
+    assert '<nav class="bottom-nav"' in html
     assert "While you were away" in html
-    # The rack: one unit per host, and the <template> overview.js clones
-    assert '<ul class="rack well" id="rack" aria-labelledby="hosts-title">' in html
-    assert html.count('<a class="rack-unit card-press') == 3 + 1  # + the blank template copy
-    assert '<template id="rack-unit-template">' in html
-    # Desktop: header actions, tiles, the units' front-panel readouts
-    assert "Check all now" in html
+    # The hosts table: two rows per host (row + peek), and the <template> overview.js clones
+    assert '<tbody id="rack">' in html
+    assert html.count('<tr class="hrow hrow--') == 3
+    assert html.count('<tr class="peek" id="more-host-') == 3
+    assert '<template id="host-row-template">' in html
+    # Check all, the problems table, the rail
+    assert "Check all" in html
     assert 'action="/hosts/collect-all/"' in html
     assert "csrfmiddlewaretoken" in html
-    assert 'aria-label="Summary"' in html
-    assert "Hosts online" in html
-    assert 'class="rack-unit__panel well desk-only"' in html
-    assert "Waiting for the first report" in html
+    assert 'id="problems-body"' in html
+    assert "Pending updates" in html and "Containers running" in html
+    assert "Waiting for the first report." in html
 
 
 def test_disk_meter_colors(alice_client: Client, alice):
@@ -526,9 +515,9 @@ def test_disk_meter_colors(alice_client: Client, alice):
     html = alice_client.get("/").content.decode()
 
     # The colour follows the disk.usage finding (the user's limit), not a number in the page.
-    assert 'class="meter mmeter__bar" min="0" max="100" value="84"' in html
-    assert 'class="meter mmeter__bar meter--amber" min="0" max="100" value="85"' in html
-    assert 'class="meter mmeter__bar meter--red" min="0" max="100" value="95"' in html
+    assert 'class="meter hrow__disk-meter" min="0" max="100" value="84"' in html
+    assert 'class="meter hrow__disk-meter meter--amber" min="0" max="100" value="85"' in html
+    assert 'class="meter hrow__disk-meter meter--red" min="0" max="100" value="95"' in html
 
 
 def test_detail_page_renders_in_the_shell(alice_client: Client, alice):
@@ -537,9 +526,8 @@ def test_detail_page_renders_in_the_shell(alice_client: Client, alice):
 
     html = alice_client.get(f"/hosts/{host.pk}/").content.decode()
 
-    assert 'class="bottom-nav seg-track well"' in html
-    assert 'class="host-rack rack-chassis surface"' in html
-    assert '<div class="host-unit">' in html
+    assert '<nav class="bottom-nav"' in html
+    assert '<header class="host-unit">' in html
     assert 'class="meter well meter--red"' in html
 
 
@@ -560,8 +548,7 @@ def test_layout_breakpoint_is_in_the_css():
     css = (Path(__file__).resolve().parent.parent / "static/cronrack/css/pages.css").read_text()
     assert "@media (min-width: 900px)" in css
     assert "@media (max-width: 899.98px)" in css
-    assert "auto-fill" not in css  # the host rack is one column at every width
-    assert "border:" not in css.replace("border: 0", "")
+    assert "auto-fill" not in css  # the hosts table is one table at every width
 
 
 # --- check all now ----------------------------------------------------------------
@@ -805,7 +792,7 @@ def test_online_host_without_issues_still_says_nothing_needs_you(alice_client: C
 
     detail = alice_client.get(f"/hosts/{host.pk}/").content.decode()
 
-    assert "Nothing needs you" in alice_client.get("/").content.decode()
+    assert "No issues. Every check passed." in alice_client.get("/").content.decode()
     assert "Nothing needs you" in detail
     assert "stopped reporting" not in detail
     assert "cronrack-agent" not in detail

@@ -1,0 +1,49 @@
+{# PLACEHOLDER — Apo owns the final version #}{% comment %}
+  One host in the overview's hosts table: its row and, right under it, the peek row (hidden
+  until its key opens it). Two ways to include it:
+    {% include "components/host_row.html" with host=host %}   a real host
+    {% include "components/host_row.html" with blank=True %}  the empty copy in
+                                                              <template id="host-row-template">
+  overview.js clones the blank copy, removes what a host doesn't need and fills the rest with
+  textContent / setAttribute only; keep the class names in sync with it.
+  Everything in `host` comes from agent reports or user input: plain {{ }} output only.
+  Status is always a word (.st); colour only when it needs you. The CPU line is a path of
+  numbers built by metrics.sparks. Meters are native <meter>s (no inline style, CSP).
+{% endcomment %}<tr class="hrow{% if not blank %} hrow--{{ host.status }}{% endif %}"{% if not blank %} data-unit="host" data-id="{{ host.id }}"{% endif %}>
+  <th scope="row" class="hrow__name"><a class="hrow__link"{% if not blank %} href="{{ host.url }}"{% endif %}>{% if not blank %}{{ host.name }}{% endif %}</a><span class="hrow__role">{% if host.k8s_role == "server" %}k8s server{% elif host.k8s_role == "agent" %}k8s worker{% elif host.k8s_role == "node" %}k8s node{% endif %}</span></th>
+  <td class="hrow__status"><span class="st{% if not blank %} st--{{ host.status }}{% endif %}">{% if blank %}{% elif host.status == "green" %}OK{% else %}{{ host.status_label }}{% endif %}</span></td>
+  {% with cpu=host.meter_by_key.cpu ram=host.meter_by_key.ram disk=host.meter_by_key.disk %}
+  <td class="r col-wide"><div class="metric"><svg class="spark{% if cpu.level %} spark--{{ cpu.level }}{% endif %}" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="{{ host.cpu_spark }}"></path></svg><span class="metric__num hrow__cpu{% if cpu.level %} is-{{ cpu.level }}{% endif %}">{% if cpu %}{{ cpu.percent }}%{% elif not blank %}–{% endif %}</span></div></td>
+  <td class="r col-wide"><div class="metric"><meter class="meter hrow__ram-meter{% if ram.level == 'red' %} meter--red{% elif ram.level == 'yellow' %} meter--amber{% endif %}" min="0" max="100" value="{{ ram.percent|default:0 }}" aria-hidden="true"{% if not ram and not blank %} hidden{% endif %}></meter><span class="metric__num hrow__ram{% if ram.level %} is-{{ ram.level }}{% endif %}">{% if ram %}{{ ram.percent }}%{% elif not blank %}–{% endif %}</span></div></td>
+  <td class="r"><div class="metric"><meter class="meter hrow__disk-meter{% if disk.level == 'red' %} meter--red{% elif disk.level == 'yellow' %} meter--amber{% endif %}" min="0" max="100" value="{{ disk.percent|default:0 }}" aria-hidden="true"{% if not disk and not blank %} hidden{% endif %}></meter><span class="metric__num hrow__disk{% if disk.level %} is-{{ disk.level }}{% endif %}">{% if disk %}{{ disk.percent }}%{% elif not blank %}–{% endif %}</span></div></td>
+  {% endwith %}
+  <td class="r col-wide col-mid hrow__updates">{% if host.updates %}{{ host.updates.total }}{% if host.updates.security %} <span class="is-red">({{ host.updates.security }} security)</span>{% endif %}{% elif not blank %}–{% endif %}</td>
+  <td class="r col-wide col-mid hrow__containers{% if host.containers.failing %} is-red{% endif %}">{% if host.containers %}{{ host.containers.running }}{% if host.containers.failing %} · {{ host.containers.failing }} failing{% endif %}{% elif not blank %}–{% endif %}</td>
+  <td class="r dim col-wide hrow__seen">{% if not blank %}{{ host.last_seen_human }}{% endif %}</td>
+  <td class="hrow__more"><button type="button" class="btn peek-key" aria-expanded="false"{% if not blank %} aria-controls="more-host-{{ host.id }}" aria-label="More about {{ host.name }}"{% endif %}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"></path></svg></button></td>
+</tr>
+<tr class="peek"{% if not blank %} id="more-host-{{ host.id }}"{% endif %} hidden>
+  <td colspan="9"><div class="peek__in">
+    <div class="peek__body">
+      {% if blank or host.issues %}<ul class="peek__issues">{% for issue in host.issues %}<li class="peek__issue">{{ issue.text }}</li>{% endfor %}</ul>{% endif %}
+      {% if blank or not host.issues %}<p class="peek__note">{% if blank %}{% elif host.status == "offline" %}No report since {{ host.last_seen_human }}.{% elif host.status == "waiting" %}Waiting for the first report.{% else %}No issues. Every check passed.{% endif %}</p>{% endif %}
+    </div>
+    <dl class="peek__facts">
+      {% for m in host.meters %}<div class="peek__fact peek__fact--metric"><dt>{{ m.label }}</dt><dd>{{ m.percent }}%</dd></div>{% endfor %}
+      <div class="peek__fact"><dt>Last report</dt><dd class="peek__seen">{% if not blank %}{{ host.last_seen_human }}{% endif %}</dd></div>
+    </dl>
+    <div class="peek__keys">
+      {% if blank or host.status != "offline" %}
+      <form class="js-fetch-action peek__check" method="post"{% if not blank %} action="{% url 'host-collect' host.id %}" data-status-url="{% url 'host-status-json' host.id %}"{% endif %} data-action="check-host">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--sm">Check now</button>
+      </form>
+      {% endif %}
+      {% if blank or host.status == "offline" %}
+      <button type="button" class="btn btn--sm peek__check-off" aria-disabled="true"{% if not blank %} aria-describedby="peek-off-{{ host.id }}"{% endif %}>Check now</button>
+      <p class="peek__off-note"{% if not blank %} id="peek-off-{{ host.id }}"{% endif %}>Check now needs the agent online</p>
+      {% endif %}
+      <a class="btn btn--sm peek__open"{% if not blank %} href="{{ host.url }}"{% endif %}>Open host</a>
+    </div>
+  </div></td>
+</tr>

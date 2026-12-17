@@ -45,20 +45,17 @@ Success: a user opens the overview and knows within seconds whether to act, with
 ## Capabilities and Constraints
 
 - Server: Django 6 + Channels, SQLite, uvicorn. Frontend: Django templates in `server/templates/`,
-  plain CSS in `server/static/cronrack/css/` (loaded tokens → components → pages → glass), one plain
+  plain CSS in `server/static/cronrack/css/` (loaded tokens → components → pages), one plain
   JS file per feature in `server/static/cronrack/js/`. No build step, no framework.
-- Two skins: **Glass** (default; every rule in `glass.css` scoped under `[data-skin="glass"]`) and
-  **Legacy** (the older tactile rack UI). Glass is dark only (`theme-init.js` forces
-  `data-theme="dark"` for it); only Legacy has light and dark themes. Motion, labels and
-  entrance-animation preferences are applied by `theme-init.js` before first paint. Every
-  change must work in Glass, Legacy light and Legacy dark, with every preference.
+- One skin, **Console** (flat, dense tables; see DESIGN.md), with Light, Dark and System themes.
+  Theme and Reduce animations are applied by `theme-init.js` before first paint. Every change
+  must work in light and dark, with Reduce animations on and off.
 - Strict CSP: no inline `<script>`, `style=""` or `on*=` handlers; no `eval`. Dynamic sizes go
   through classes, SVG attributes or CSSOM from static JS.
 - Host data (hostnames, container/unit names, mount paths, log text) is untrusted and is always
   rendered as text, never as HTML.
 - Status is computed only by the backend rule engine; the frontend never derives red/yellow.
-- Fonts are self-hosted: Inter for Glass (dark only) and the standalone install and offline
-  pages; Manrope for Legacy (light and dark); JetBrains Mono for code and numbers in both.
+- Fonts are self-hosted: Inter for the interface, JetBrains Mono for code.
 - Terminology: Finding, Rule, Preset, Alert / Show only / Off, Needs you / Heads up, Subject
   (a host, a cluster or the network), Presenter.
 - Templates marked `PLACEHOLDER — Apo owns the final version` are working placeholders owned by
@@ -72,8 +69,8 @@ Name and mark: **CronRack**; the logo is three horizontal orange bars stacked ve
 100% / 60% / 32% opacity, shown large in the header. The loading animation is the same three bars
 wiggling with a short stagger.
 
-The server-rack metaphor (rack units, meters) is part of the identity. Pilot lamps and LED-style
-status dots belong only to the Legacy skin; the Glass skin shows no lamps or dots.
+The identity is a quiet monitoring console (dense tables, sparklines, meters) plus Butter the
+Cat. There are no pilot lamps, LEDs or status dots anywhere: status is a word.
 
 Binding rules from the repository owner (Dimitar), recorded as given:
 
@@ -109,12 +106,12 @@ needed), offline = "Offline · last seen …", maintenance = "Maintenance · unt
 3. **Never colour alone.** Every status carries a word or icon shape.
 4. **Trustworthy by default.** Private, self-hosted, no outside requests, untrusted data treated as
    text, and a page that never blanks when the server is unreachable.
-5. **Same truth everywhere.** Phone and desktop, Glass and Legacy (light and dark), with or without motion
+5. **Same truth everywhere.** Phone and desktop, light and dark, with or without motion
    all show the same status with equal clarity.
 
 ## Accessibility & Inclusion
 
-- Text contrast at least 4.5:1 (3:1 for text 24px and larger), including faint text on glass.
+- Text contrast at least 4.5:1 (3:1 for text 24px and larger), including faint text on every ground.
 - Focus ring at least 3:1 against both the background and recessed wells; everything keyboard
   reachable in a logical order.
 - Status never conveyed by colour alone.

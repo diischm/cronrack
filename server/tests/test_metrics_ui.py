@@ -237,13 +237,14 @@ def test_hostile_container_names_are_escaped(alice_client, alice):
 @pytest.mark.django_db
 def test_overview_renders_meters_and_the_json_has_them(alice_client, reported):
     html = alice_client.get("/").content.decode()
-    assert 'class="meter mmeter__bar"' in html
-    blank = html.split('<template id="rack-unit-template">')[1].split("</template>")[0]
+    assert 'class="meter hrow__ram-meter"' in html
+    assert 'class="meter hrow__disk-meter"' in html
+    blank = html.split('<template id="host-row-template">')[1].split("</template>")[0]
     assert "style=" not in blank
     data = alice_client.get("/api/v1/overview.json").json()
     assert [m["key"] for m in data["hosts"][0]["meters"]] == ["cpu", "ram", "disk"]
 
 
 def test_the_static_files_build_charts_without_inner_html():
-    for name in ("js/overview.js", "js/glass-tabs.js"):
+    for name in ("js/overview.js", "js/tabs.js"):
         assert "innerHTML" not in (STATIC / name).read_text(encoding="utf-8")

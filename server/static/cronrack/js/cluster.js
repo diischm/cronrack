@@ -2,8 +2,8 @@
 // Cluster page auto-refresh. Loaded with defer, on the cluster page only.
 //
 // Every 60s while the tab is visible, and once when it becomes visible again, fetch the
-// cluster's detail.json and update what changes most: the header status (lamp, status icon,
-// meta line), the summary readouts and "Needs your attention". The long sections (nodes,
+// cluster's detail.json and update what changes most: the header status (status word, meta
+// line), the summary readouts and "Needs your attention". The long sections (nodes,
 // pods, workloads ...) are not rebuilt here: when a newer snapshot arrived, a "New data ·
 // Show latest" key appears instead, which reloads this same fixed page.
 //
@@ -28,14 +28,7 @@
   }
   const shownSnapshot = live.getAttribute("data-snapshot") || "";
 
-  // Lamps like lamp.html: offline and waiting get the unlit one.
-  const LAMPS = {
-    red: "lamp--red",
-    yellow: "lamp--amber",
-    green: "lamp--green",
-    offline: "lamp--off",
-    waiting: "lamp--off",
-  };
+  const STATUSES = ["red", "yellow", "green", "offline", "waiting", "maintenance", "unknown"];
   // Status icons are clones from <template id="status-icons"> (base.html).
   const ICON_KINDS = { red: "bad", yellow: "warn", green: "good", waiting: "waiting" };
   const SEVERITIES = { red: "red", yellow: "yellow" };
@@ -75,51 +68,30 @@
   }
 
   function renderHeader(cluster) {
-    const status = text(cluster.status);
-    const offline = status === "offline";
+    const status = STATUSES.includes(cluster.status) ? cluster.status : "unknown";
 
-    const lampHolder = byId("cluster-lamp");
-    if (lampHolder) {
-      const lamp = document.createElement("span");
-      lamp.className = "lamp " + (LAMPS[status] || "lamp--off");
-      lamp.setAttribute("aria-hidden", "true");
-      lampHolder.replaceChildren(lamp);
-    }
-
-    const title = byId("cluster-title");
-    if (title) {
-      const old = title.querySelector(".status-icon");
-      const icon = offline ? null : statusIcon(status, text(cluster.status_label));
-      if (old) {
-        old.remove();
-      }
-      if (icon) {
-        title.appendChild(icon); // offline: the meta line says it in words instead
-      }
+    // The status word, like the template: "OK" for green, the server's label for the rest.
+    const word = byId("cluster-status");
+    if (word) {
+      word.className = "st st--" + status;
+      word.textContent = status === "green" ? "OK" : text(cluster.status_label);
     }
 
     const meta = byId("cluster-meta");
     if (meta) {
-      const parts = [];
-      if (offline) {
-        // Like the template: Glass hides "Offline" + " · " visually (labels off).
-        const strong = document.createElement("strong");
-        strong.textContent = "Offline";
-        const sep = document.createElement("span");
-        sep.className = "offline-note__sep";
-        sep.textContent = " · ";
-        parts.push(strong, sep, "last data " + text(cluster.last_seen_human));
+      let line;
+      if (status === "offline") {
+        line = "Last data " + text(cluster.last_seen_human);
       } else {
-        parts.push(cluster.has_snapshot ? "Updated " + text(cluster.last_seen_human) : "No report yet");
+        line = cluster.has_snapshot ? "Updated " + text(cluster.last_seen_human) : "No report yet";
       }
       if (text(cluster.reporter)) {
-        parts.push(" · via " + text(cluster.reporter));
+        line += " · via " + text(cluster.reporter);
       }
       if (text(cluster.version)) {
-        parts.push(" · " + text(cluster.version));
+        line += " · " + text(cluster.version);
       }
-      meta.replaceChildren(...parts);
-      meta.classList.toggle("offline-note", offline);
+      meta.textContent = line;
     }
   }
 

@@ -1,0 +1,15 @@
+{# PLACEHOLDER — Apo owns the final version #}{% comment %}
+  One cluster as a row of the overview's hosts table (and of the Clusters page's table).
+    {% include "components/cluster_row.html" with cluster=cluster %}
+    {% include "components/cluster_row.html" with blank=True %}  the copy in
+                                                                 <template id="cluster-row-template">
+  Agent data only through {{ }}; overview.js fills the blank copy with textContent.
+{% endcomment %}<tr class="hrow crow{% if not blank %} hrow--{{ cluster.status }}{% endif %}"{% if not blank %} data-unit="cluster" data-id="{{ cluster.id }}"{% endif %}>
+  <th scope="row" class="hrow__name"><a class="hrow__link"{% if not blank %} href="{{ cluster.url }}"{% endif %}>{% if not blank %}{{ cluster.name }}{% endif %}</a><span class="hrow__role">k8s cluster</span></th>
+  <td class="hrow__status"><span class="st{% if not blank %} st--{{ cluster.status }}{% endif %}">{% if blank %}{% elif cluster.status == "green" %}OK{% else %}{{ cluster.status_label }}{% endif %}</span></td>
+  <td class="dim crow__facts" colspan="3">{% if not blank %}{{ cluster.nodes.ready }}/{{ cluster.nodes.total }} nodes ready · {{ cluster.problem_pods }} problem pod{{ cluster.problem_pods|pluralize }}{% endif %}</td>
+  <td class="r dim col-wide col-mid crow__version" colspan="2">{% if not blank %}{{ cluster.version|default:"" }}{% endif %}</td>
+  <td class="r dim col-wide crow__seen">{% if not blank %}{{ cluster.last_seen_human }}{% endif %}</td>
+  <td class="crow__pad" aria-hidden="true"></td>
+  <td class="hrow__more"></td>
+</tr>

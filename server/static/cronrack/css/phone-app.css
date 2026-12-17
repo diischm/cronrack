@@ -1,6 +1,6 @@
 /* Settings -> Phone app panel (templates/prefs/_phone_app.html). Its own file, loaded only
-   by the Settings page, because it needs the display-mode media query that pages.css and
-   glass.css must never contain (tests/test_pwa.py: same look installed or in a tab).
+   by the Settings page, because it needs the display-mode media query that pages.css
+   must never contain (tests/test_pwa.py: same look installed or in a tab).
    Desktop: the QR tile and the scan text. Phone-width screens and the installed app: the
    link to /install instead (scanning your own screen makes no sense). Calm: no shadow, no
    glow, no pill, no status dot. */

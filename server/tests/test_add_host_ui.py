@@ -189,7 +189,7 @@ def test_step_two_page_has_install_caddy_and_connect_parts(alice_client: Client)
     assert "disclosure.js" in raw and "add-host.js" in raw
     # Step 3: the loader, the waiting line, the host id (digits only) for add-host.js.
     assert f'data-host-id="{host.pk}"' in raw
-    assert '<div class="loader surface" id="connect-loader" aria-hidden="true">' in raw
+    assert '<div class="loader" id="connect-loader" aria-hidden="true">' in raw
     assert "Waiting for <strong" in raw and ">pi-01</strong> to check in…" in raw
     assert "Still waiting. Check the agent on the host:" in raw
     assert "sudo systemctl status cronrack-agent\nsudo journalctl -u cronrack-agent" in raw

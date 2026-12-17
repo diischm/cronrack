@@ -232,14 +232,14 @@ def test_butter_is_not_a_live_region_and_not_a_heading():
     html = (SERVER / "templates" / "components" / "butter.html").read_text(encoding="utf-8")
     assert "aria-live" not in html and 'role="status"' not in html
     overview = (SERVER / "templates" / "hosts" / "overview.html").read_text(encoding="utf-8")
-    hello = overview.split('<div class="overview-hello g-only">', 1)[1].split("</div>", 1)[0]
+    head = overview.split('<div class="ov-head">', 1)[1]
     # Butter sits beside the headline, not inside it (the heading's name stays the answer).
-    assert hello.index("butter.html") < hello.index("<h1")
+    assert head.index("butter.html") < head.index("<h1")
+    assert "butter" not in head[head.index("<h1") : head.index("</h1>")]
 
 
 def test_butter_is_calm_no_glow_no_motion():
     css = (STATIC / "css" / "pages.css").read_text(encoding="utf-8")
-    css += (STATIC / "css" / "glass.css").read_text(encoding="utf-8")
     rules = [r for r in re.findall(r"([^{}]*)\{([^{}]*)\}", css) if "butter" in r[0]]
     assert rules
     for selector, body in rules:
@@ -257,8 +257,7 @@ def test_overview_js_only_uses_the_listed_moods_and_fails_closed():
     assert "innerHTML" not in fn
     assert "setButter(null, true)" in js  # a failed refresh shows him worried
     # He changes together with the headline, never ahead of it.
-    swap = js.split("function swap() {", 1)[1].split("\n    }\n", 1)[0]
-    assert "renderHead(data, hosts.length);\n      setButter(data.butter" in swap
+    assert "renderHead(data, hosts.length, clusters.length);\n    setButter(data.butter" in js
     assert js.count("setButter(data.butter") == 1
 
 

@@ -6,10 +6,9 @@
   Desktop (pages.css, >= 900px): a vertical list left of the content, sticky below the top bar;
   each item is an icon and its label, with jump links to that page's parts under it (ids in
   prefs/index.html, notifications.html and appearance.html). Phones: one full-width row of three
-  equal items, label only (icon and jump links hidden), 44px tall.
-  Current item: a grey pill with white text, like the main nav. No orange, no dots.
-  Appearance's "Reduce animations" and "Status labels" exist in Glass only, so their jump links
-  are .g-only too (hidden in Legacy, like the controls).
+  equal items, label only (icon and jump links hidden).
+  Current item: a 2px line beside it (desktop) or under it (phones), like the main nav. No
+  orange, no dots, no pills.
   Included by prefs/index.html, notifications.html and appearance.html inside .settings-layout.
 {% endcomment %}
 <nav class="settings-nav" aria-label="Settings sections">
@@ -45,8 +44,7 @@
     </a>
       <ul class="settings-nav__sub" aria-label="Appearance sections">
         <li><a class="settings-nav__sublink" href="{% url 'appearance' %}#appearance-title">Theme</a></li>
-        <li class="g-only"><a class="settings-nav__sublink" href="{% url 'appearance' %}#pref-motion-field">Reduce animations</a></li>
-        <li class="g-only"><a class="settings-nav__sublink" href="{% url 'appearance' %}#pref-labels-field">Status labels</a></li>
+        <li><a class="settings-nav__sublink" href="{% url 'appearance' %}#pref-motion-field">Reduce animations</a></li>
       </ul>
     </li>
   </ul>

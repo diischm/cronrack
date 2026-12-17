@@ -1,4 +1,4 @@
-"""The overview rack, the Welcome example and /hosts/example/."""
+"""The overview's host rows, the Welcome example and /hosts/example/."""
 
 import json
 import re
@@ -10,7 +10,7 @@ from django.test import Client, override_settings
 from hosts.models import Host
 from hosts.samples import EXAMPLE_DETAIL_CONTEXT, PREVIEW_CONTEXT
 
-from .icons import shown, status_icon
+from .icons import shown
 from .test_host_views import headings, item_text
 from .test_preview import scan
 
@@ -30,15 +30,15 @@ def test_example_page_renders_for_a_user_without_hosts(alice_client: Client):
     assert "This is an example. Nothing here is real." in html
     assert '<a class="btn btn--primary" href="/hosts/add/">Add your first host</a>' in html
     assert EXAMPLE_NAME in html
-    # Two yellow issues (no red), so the header says "Heads up" like the amber Welcome lamp.
+    # Two yellow issues (no red), so the header says "Heads up" in words.
     # Each issue row says its severity by icon shape and in (visually hidden) words.
     for issue in EXAMPLE_DETAIL_CONTEXT["issues"]:
         assert "Heads up" in item_text(html, issue["text"])
     assert "status-icon--bad" not in html
-    assert '<span class="lamp lamp--amber" aria-hidden="true"></span>' in html
-    header = html[html.index('<header class="host-rack') :]
+    assert "lamp" not in html
+    header = html[html.index('<header class="host-unit">') :]
     header = header[: header.index("</header>")]
-    assert re.search(status_icon("warn", "Heads up"), header)
+    assert '<span class="st st--yellow">Heads up</span>' in header
     for section in ("Docker", "Systemd", "Disks"):
         assert section in headings(html)
     # No agent and no settings behind it: both keys are hidden.
@@ -87,20 +87,18 @@ def test_example_page_writes_nothing(alice_client: Client):
 # --- the Welcome example on the overview -------------------------------------------
 
 
-def test_overview_without_hosts_shows_the_example_and_an_empty_slot(alice_client: Client):
+def test_overview_without_hosts_shows_the_welcome_row(alice_client: Client):
     html = alice_client.get("/").content.decode()
 
-    assert '<h1 class="page-title" id="overview-title">No hosts yet</h1>' in html
+    assert '<h1 class="ov-head__title" id="overview-title">No hosts yet</h1>' in html
     assert '<span id="overview-sub">0 hosts</span>' in html
-    assert '<a class="rack-unit card-press rack-unit--example" href="/hosts/example/">' in html
-    assert EXAMPLE_NAME in html
-    example = html[html.index("rack-unit--example") :]
-    example = example[: example.index("</a>")]
-    assert "lamp--amber" in example
-    assert re.search(status_icon("info", "Example"), example)
-    assert "This is an example host. Add your own and it disappears." in html
-    assert 'class="rack__slot rack__slot--empty well"' in html
-    assert "Add your first host" in html
+    welcome = html[html.index('<tr class="ov-welcome">') :]
+    welcome = welcome[: welcome.index("</tr>")]
+    assert f'<a href="/hosts/example/">{EXAMPLE_NAME}</a>' in welcome
+    assert "This is an example host. Add your own and it disappears." in welcome
+    assert (
+        '<a class="btn btn--primary btn--sm" href="/hosts/add/">Add your first host</a>' in welcome
+    )
 
 
 def test_example_is_in_no_count(alice_client: Client):
@@ -113,12 +111,10 @@ def test_example_is_in_no_count(alice_client: Client):
     assert data["hosts_online"] == 0
     assert "Welcome" not in json.dumps(data)
     assert "example" not in json.dumps(data).lower()
-    # Desktop tiles: all zero, "Hosts online 0 of 0", no offline note.
-    for key in ("red", "yellow", "green"):
-        assert f'<span id="tile-{key}">0</span>' in html
-    assert '<span id="tile-online">0</span>' in html
-    assert '<span class="tile__unit" id="tile-online-unit">of 0</span>' in html
-    assert 'id="tile-offline" hidden>' in html
+    # Nothing to fix, nothing to total.
+    assert 'id="problems" aria-labelledby="problems-title" hidden>' in html
+    assert '<span id="total-updates">0</span>' in html
+    assert '<dd id="total-containers">0</dd>' in html
 
 
 def test_example_disappears_once_a_host_exists(alice_client: Client, alice):
@@ -128,80 +124,67 @@ def test_example_disappears_once_a_host_exists(alice_client: Client, alice):
 
     assert EXAMPLE_NAME not in html
     assert "/hosts/example/" not in html
-    assert "rack__slot--empty" not in html
-    assert '<span id="overview-sub">1 host · updated never</span>' in html
+    assert "ov-welcome" not in html
+    assert re.search(r'<span id="overview-sub">1 host · \d online · updated never</span>', html)
 
 
 # --- rack units ----------------------------------------------------------------------
 
 
-def test_offline_unit_has_an_unlit_lamp_and_no_status_icon(alice_client: Client, alice):
+def host_row(html: str, name: str) -> str:
+    link = re.search(r'<a class="hrow__link" href="/hosts/\d+/">' + re.escape(name) + "</a>", html)
+    row = html[html.rindex('<tr class="hrow', 0, link.start()) :]
+    return row[: row.index("</tr>")]
+
+
+def test_offline_row_says_offline_in_words(alice_client: Client, alice):
     from .test_host_views import make_silent_host
 
     make_silent_host(alice, "edge-pi")
 
     html = alice_client.get("/").content.decode()
-    unit = html[html.index('<a class="rack-unit card-press legacy-only rack-unit--offline"') :]
-    unit = unit[: unit.index("</a>")]
+    row = host_row(html, "edge-pi")
 
-    assert "lamp--off" in unit
-    assert 'class="status-icon' not in unit
-    assert (
-        '<strong>Offline</strong><span class="offline-note__sep"> · </span>last report 28 h ago'
-        in unit
-    )
-    assert "Nothing needs you" not in unit
+    assert "hrow--offline" in row
+    assert '<span class="st st--offline">Offline</span>' in row
+    assert "lamp" not in row and "status-icon" not in row
+    assert "28 h ago" in row
+    peek = html[html.index('<tr class="peek" id="more-host-') :]
+    peek = peek[: peek.index("</tr>")]
+    assert "No report since 28 h ago." in peek
+    assert "peek__check-off" in peek and "/collect/" not in peek
 
 
-def test_waiting_unit_has_an_unlit_lamp_and_the_waiting_icon(alice_client: Client, alice):
+def test_waiting_row_and_header_say_waiting(alice_client: Client, alice):
     host = Host.objects.create(owner=alice, name="new-box")  # no report yet
 
     html = alice_client.get("/").content.decode()
-    unit = html[html.index('<a class="rack-unit card-press legacy-only" href="/hosts/') :]
-    unit = unit[: unit.index("</a>")]
+    row = host_row(html, "new-box")
     detail = alice_client.get(f"/hosts/{host.pk}/").content.decode()
-    header = detail[detail.index('<header class="host-rack rack-chassis surface">') :]
+    header = detail[detail.index('<header class="host-unit">') :]
     header = header[: header.index("</header>")]
 
-    for part in (unit, header):
-        assert '<span class="lamp lamp--off" aria-hidden="true"></span>' in part
-        assert re.search(status_icon("waiting", "Waiting"), part)
-    # Link text: "new-box, Waiting, Waiting for the first report"
-    assert re.search(
-        r'<span class="rack-unit__name">new-box</span><span class="visually-hidden">, </span>'
-        + status_icon("waiting", "Waiting"),
-        unit,
-    )
-    assert "Waiting for the first report" in unit
+    for part in (row, header):
+        assert '<span class="st st--waiting">Waiting</span>' in part
+        assert "lamp" not in part
+    assert "Waiting for the first report." in html
 
 
-def test_rack_css_stands_on_its_own():
-    """No bullets and no sideways scrollbar, even without pages.css."""
-    css = (STATIC.parent / "css/components.css").read_text()
-    rack = css[css.index("\n.rack {") :]
-    rack = rack[: rack.index("}")]
-    assert "list-style: none" in rack
-    assert "overflow: clip" in rack
-    assert ".rack > li { list-style: none;" in css
-
-
-def test_unit_link_text_says_name_and_status_in_words(alice_client: Client, alice):
+def test_row_names_the_host_and_its_status_in_words(alice_client: Client, alice):
     from .sample import make_report
     from .test_host_views import make_host
 
-    make_host(alice, "homeserver", "red", make_report(failed_units=["x.service"]))
+    host = make_host(alice, "homeserver", "red", make_report(failed_units=["x.service"]))
 
     html = alice_client.get("/").content.decode()
+    row = host_row(html, "homeserver")
 
-    assert re.search(
-        r'<span class="rack-unit__name">homeserver</span><span class="visually-hidden">, </span>'
-        + status_icon("bad", "Needs you"),
-        html,
-    )
-    assert (
-        '<span class="visually-hidden">, </span><span class="rack-unit__issue-text">'
-        "x.service failed</span>"
-    ) in html
+    assert f'<a class="hrow__link" href="/hosts/{host.pk}/">homeserver</a>' in row
+    assert '<span class="st st--red">Needs you</span>' in row
+    assert 'aria-label="More about homeserver"' in row
+    assert '<li class="peek__issue">x.service failed</li>' in html
+    # The problems table names the same issue.
+    assert '<td class="prob__text">x.service failed</td>' in html
 
 
 def test_template_copy_holds_no_host_data(alice_client: Client, alice):
@@ -209,14 +192,15 @@ def test_template_copy_holds_no_host_data(alice_client: Client, alice):
     Host.objects.create(owner=alice, name="secret-box")
 
     html = alice_client.get("/").content.decode()
-    blank = html[html.index('<template id="rack-unit-template">') :]
-    blank = blank[: blank.index("</template>")]
-
-    assert "secret-box" not in blank
-    assert "href=" not in blank
-    # The only data- attribute is the fixed action name of the Glass "Check now" form;
-    # overview.js adds data-unit / data-id / data-status-url from the validated id.
-    assert re.findall(r'data-[\w-]+="[^"]*"', blank) == ['data-action="check-host"']
+    for template_id in ("host-row-template", "cluster-row-template", "problem-row-template"):
+        blank = html[html.index(f'<template id="{template_id}">') :]
+        blank = blank[: blank.index("</template>")]
+        assert "secret-box" not in blank, template_id
+        assert "href=" not in blank, template_id
+        assert 'id="more-host-' not in blank, template_id
+        # The only data- attribute is the fixed action name of the peek's "Check now" form;
+        # overview.js adds the action, data-unit / data-id / data-status-url from the id.
+        assert set(re.findall(r'data-[\w-]+="[^"]*"', blank)) <= {'data-action="check-host"'}
 
 
 # --- shared sample data ----------------------------------------------------------------

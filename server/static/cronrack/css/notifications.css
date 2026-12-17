@@ -2,10 +2,9 @@
    Settings → Notifications (templates/prefs/notifications.html), after
    design-ref/glass/notifications-mockup.html. Loaded on that page only.
 
-   Glass calm: no dots, nothing that shines, no colours of its own. Every colour is an existing token
-   (tokens.css for Legacy, glass.css for Glass), mapped once below to --n-* names so the rest
-   reads the same in both skins. Orange is used in exactly three places: the active "Alert"
-   choice, the ✓ of the active preset, and switches that are on.
+   Calm: no dots, nothing that shines, no colours of its own. Every colour is a tokens.css
+   token, mapped once below to --n-* names. The active "Alert" choice, the ✓ of the active
+   preset and switches that are on use --accent (ink, like the primary key).
    Class names: .notify-<block>__<part>, modifiers .is-open / .is-dim / --<variant>. */
 
 .notify {
@@ -22,20 +21,6 @@
   --n-radius: var(--radius-key);
   --n-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
-[data-skin="glass"] .notify {
-  --n-text: var(--g-text);
-  --n-text-2: var(--g-text-2);
-  --n-text-3: var(--g-text-3);
-  --n-line: var(--g-edge);
-  --n-line-hi: var(--g-edge-2);
-  --n-fill: var(--g-fill);
-  --n-fill-hi: var(--g-fill-hi);
-  --n-well: var(--g-well);
-  --n-accent: var(--g-accent);
-  --n-accent-text: var(--g-accent-text);
-  --n-radius: var(--g-radius);
-  --n-ease: var(--g-ease);
-}
 
 /* --- cards --------------------------------------------------------------------------------- */
 .notify-card { margin-bottom: 16px; }
@@ -51,7 +36,7 @@
 .notify-preset {
   display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-height: 44px;
   text-align: left; font: inherit; color: var(--n-text); cursor: pointer;
-  border: 1px solid var(--n-line); border-radius: 12px; background: var(--n-well);
+  border: 1px solid var(--n-line); border-radius: var(--n-radius); background: var(--n-well);
   transition: border-color 250ms, background 250ms, transform 150ms var(--n-ease);
 }
 .notify-preset:hover { background: var(--n-fill-hi); }
@@ -83,18 +68,16 @@
 .notify-row__to { font-size: 13px; color: var(--n-text-2); }
 
 /* Every control on this page is at least 44px tall (touch targets), at every width. */
-.notify-input { min-height: 44px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--n-text); border-radius: 10px; }
+.notify-input { min-height: 44px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--n-text); border-radius: var(--n-radius); }
 .notify-range { width: 120px; height: 44px; margin: 0; accent-color: var(--n-accent); }
 
 /* The house switch, sized for a row and orange when on (on this page only). */
-.notify-switch, [data-skin="glass"] .notify-switch { width: auto; flex: 0 0 auto; }
+.notify-switch { width: auto; flex: 0 0 auto; }
 .notify-switch .switch__input:checked + .switch__track { background: var(--n-accent); }
-[data-skin="glass"] .notify-switch .switch__input:checked + .switch__track { background: var(--g-accent); }
-[data-skin="glass"] .notify-switch .switch__input:checked + .switch__track .switch__thumb { background: var(--g-on-accent); }
 
 /* --- search -------------------------------------------------------------------------------- */
 .notify-tools { margin: 26px 0 6px; }
-.notify-search { width: 100%; min-height: 44px; padding: 0 14px; font: inherit; color: var(--n-text); border-radius: 12px; }
+.notify-search { width: 100%; min-height: 44px; padding: 0 14px; font: inherit; color: var(--n-text); border-radius: var(--n-radius); }
 .notify-search-result { min-height: 1.2em; margin: 4px 4px 0; }
 
 /* --- groups (<details>) -------------------------------------------------------------------- */
@@ -131,11 +114,11 @@
 /* The 3-way control: three real radios in a fieldset, drawn as a segmented track. */
 .notify-seg {
   display: inline-flex; margin: 0; padding: 3px; min-width: 0; border: 1px solid var(--n-line);
-  border-radius: 11px; background: var(--n-well);
+  border-radius: var(--n-radius); background: var(--n-well);
 }
 .notify-seg__opt {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 11px;
-  border-radius: 8px; font-size: 12.5px; color: var(--n-text-2); cursor: pointer; white-space: nowrap;
+  border-radius: var(--n-radius); font-size: 12.5px; color: var(--n-text-2); cursor: pointer; white-space: nowrap;
   transition: background 250ms, color 250ms;
 }
 .notify-seg__opt:hover { color: var(--n-text); }
@@ -145,7 +128,7 @@
 
 .notify-rule__more {
   display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0;
-  border: 0; border-radius: 8px; background: none; color: var(--n-text-3); cursor: pointer;
+  border: 0; border-radius: var(--n-radius); background: none; color: var(--n-text-3); cursor: pointer;
 }
 .notify-rule__more:hover { color: var(--n-text); }
 .notify-rule__more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

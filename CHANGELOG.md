@@ -108,6 +108,22 @@ before 1.0.0, any release may change things that worked before, and the notes sa
 
 ### Changed
 
+- **One look: Console.** The Glass and Legacy skins are gone; there is one flat, dense skin
+  with Light, Dark and System themes (Settings > Appearance). Glass users get System. The
+  overview is now, top to bottom: the answer ("2 things need you" / "All good") with Butter,
+  the network strip, a problems table (one row per issue, worst first, with how long it has
+  been going on), and a hosts table (status word, CPU over 24 h, memory, disk, updates,
+  containers, last seen; clusters as rows). Pending updates, running containers and "While
+  you were away" sit in a side rail from 1200px. Status is a word; colour only for what needs
+  you; orange is the logo and the focus ring.
+  - A network outage now counts in the headline and shows as a problem row.
+  - Each host row opens a compact peek (issues, metrics, Check now, Open host); keyboard
+    accessible, Escape closes it. The host name links to the host page.
+  - Removed: the filter chips, the "Show status labels" and skin settings, the rack
+    chassis and lamps, the host preview dialog, the Moving background setting.
+  - "Check all" ends with a toast: "All 5 hosts reported" / "4 of 5 hosts reported".
+  - Manrope is no longer shipped (Inter for the UI, JetBrains Mono for code).
+
 - **Status is never shown by colour alone** (design review, `docs/design-handoff.md`). Glass
   attention cards and rack units always show "Needs you" or "Heads up"; OK hosts show nothing
   and get no tint. Expanded issue lines use the small line icon instead of a dot. The Glass

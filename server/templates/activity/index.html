@@ -11,13 +11,10 @@
   {% if items %}
     {% regroup items by day as days %}
     {% for group in days %}
-      <h2 class="section-title">{{ group.grouper }}</h2>
-      <ul class="surface activity rows">
+      <h2 class="activity-day">{{ group.grouper }}</h2>
+      <ul class="surface activity activity-page">
         {% for entry in group.list %}
-          <li class="activity__row">
-            <span class="activity__text lamp-label"><span class="activity__lamp">{% include "components/lamp.html" with status=entry.status %}</span>{{ entry.text }}</span>
-            <span class="activity__time">{{ entry.time_human }}</span>
-          </li>
+          <li class="activity__row"><span class="activity__text">{{ entry.text }}</span><time class="activity__time">{{ entry.time_human }}</time></li>
         {% endfor %}
       </ul>
     {% endfor %}

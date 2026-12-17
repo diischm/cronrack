@@ -14,14 +14,14 @@
 // Each toast closes with its × key, or by itself after 4s (errors: 8s). Hovering it or
 // focusing inside it pauses that timer, which resumes with the time that was left (WCAG
 // 2.2.1 timing adjustable). At most 3 are shown: a 4th removes the oldest. Loaded with defer.
-// Glass: a closing toast gets .is-leaving first and is removed after its exit animation
-// (glass.css); with motion off (Reduce animations, reduced motion) or in Legacy it goes at once.
+// A closing toast gets .is-leaving first and is removed after its short fade (components.css);
+// with motion off (Reduce animations, reduced motion) it goes at once.
 (function () {
   "use strict";
   const SUCCESS_MS = 4000;
   const ERROR_MS = 8000;
   const MAX_VISIBLE = 3;
-  const LEAVE_MS = 350; // glass.css .toast.is-leaving
+  const LEAVE_MS = 150; // components.css .toast.is-leaving
   const root = document.documentElement;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -32,8 +32,7 @@
   }
 
   function animated() {
-    return root.getAttribute("data-skin") === "glass"
-      && root.getAttribute("data-motion") !== "off"
+    return root.getAttribute("data-motion") !== "off"
       && !reducedMotion.matches;
   }
 

@@ -18,9 +18,10 @@ from activity.models import StatusEvent
 from clusters.services import node_key
 from clusters.updates import latest_versions
 from hosts import butter
-from hosts.humanize import ago, clock, day, user_zone
+from hosts.humanize import ago, clock, day, duration, user_zone
 from hosts.models import Host
 from metrics.presenters import DEFAULT_RANGE, metrics_panel
+from metrics.sparks import cpu_sparks
 from notifications.config import load_config
 from prefs.models import Prefs
 from rules.base import Finding
@@ -334,9 +335,126 @@ def overview_context(user, now: datetime) -> dict[str, Any]:
         "network": network_summary(user, now, data),
         "activity": [activity_entry(e, now, data) for e in events[:OVERVIEW_ACTIVITY]],
     }
+    sparks = cpu_sparks([h["id"] for h in context["hosts"]], now)
+    for host in context["hosts"]:
+        host["cpu_spark"] = sparks.get(host["id"], "")
+        host["meter_by_key"] = {m["key"]: m for m in host["meters"]}
+    network_status = butter.network_status(context["network"])
+    if network_status and network_status[0] in ("red", "yellow"):
+        context["attention_count"] += 1
+    context["problems"] = problems(context, _last_changes(user), now)
+    context["totals"] = overview_totals(context["hosts"])
     # Butter the Cat (hosts.butter): his mood from the statuses above, nothing else.
     context["butter"] = {"mood": butter.overview_mood(context)}
     return context
+
+
+# --- The overview's problems table ---------------------------------------------------------
+
+PROBLEM_ORDER = {"red": 0, "offline": 1, "yellow": 2}
+
+
+def _last_changes(user) -> dict[tuple[str, int], datetime]:
+    """When each of the user's hosts, clusters and network last changed status. One query
+    per kind (each filters on its own owner, so its index is used, unlike the OR in
+    owned_by()). Network notes that keep the status (old == new: "Router rebooted") are
+    not a change, so they never reset "since"."""
+    from django.db.models import F, Max
+
+    changes: dict[tuple[str, int], datetime] = {}
+    changed = StatusEvent.objects.exclude(old_status=F("new_status"))
+    for kind in ("host", "cluster", "network"):
+        rows = (
+            changed.filter(**{f"{kind}__owner": user})
+            .values(f"{kind}_id")
+            .annotate(last=Max("created_at"))
+        )
+        for row in rows:
+            changes[(kind, row[f"{kind}_id"])] = row["last"]
+    return changes
+
+
+def problems(
+    context: dict[str, Any], changes: dict[tuple[str, int], datetime], now: datetime
+) -> list[dict[str, Any]]:
+    """One row per thing that needs the user, worst first: each red or yellow issue of a host
+    or cluster, each offline host or cluster, and the network when it is down or slow.
+
+    "since" is how long ago the subject's status last changed (the same for every row of
+    one subject, not each issue's own age); "" when no change is on record
+    (never a made-up duration). Texts are agent data: the template escapes them.
+    """
+    rows: list[dict[str, Any]] = []
+
+    def since(kind: str, key: int) -> str:
+        when = changes.get((kind, key))
+        return duration((now - when).total_seconds()) if when else ""
+
+    def add(kind: str, subject: dict[str, Any], status: str, text: str) -> None:
+        rows.append(
+            {
+                "kind": kind,
+                "name": subject["name"],
+                "status": status,
+                "status_label": STATUS_LABELS[status],
+                "text": text,
+                "since": since(kind, subject["id"]),
+                "url": subject["url"],
+            }
+        )
+
+    for kind, subjects in (("host", context["hosts"]), ("cluster", context["clusters"])):
+        for subject in subjects:
+            status = subject["status"]
+            if status == "offline":
+                seen = subject["last_seen_human"]
+                if seen.endswith(" ago"):
+                    text = f"No report for {seen.removesuffix(' ago')}"
+                elif seen == "never":
+                    text = "Never reported"
+                else:
+                    text = f"Last report {seen}"
+                add(kind, subject, "offline", text)
+                continue
+            if status not in ("red", "yellow"):
+                continue
+            issues = [i for i in subject["issues"] if i["severity"] in ("red", "yellow")]
+            for issue in issues:
+                add(kind, subject, issue["severity"], issue["text"])
+            if not issues:
+                add(kind, subject, status, subject["summary"])
+    network = context.get("network")
+    network_status = butter.network_status(network)
+    if network and network_status and network_status[0] in ("red", "yellow"):
+        # A user has at most one network, so its change is the one network entry.
+        network_when = next((w for (k, _), w in changes.items() if k == "network"), None)
+        rows.append(
+            {
+                "kind": "network",
+                "name": "Network",
+                "status": network_status[0],
+                "status_label": STATUS_LABELS[network_status[0]],
+                "text": network["text"],
+                "since": duration((now - network_when).total_seconds()) if network_when else "",
+                "url": network["url"],
+            }
+        )
+    rows.sort(key=lambda r: (PROBLEM_ORDER[r["status"]], r["kind"] != "network",
+                             r["name"].lower()))  # fmt: skip
+    return rows
+
+
+def overview_totals(hosts: list[dict[str, Any]]) -> dict[str, int]:
+    """The rail's two numbers: pending updates (and how many are security) and containers
+    running, over the hosts that reported them. Offline hosts count with their last report."""
+    totals = {"updates": 0, "security": 0, "containers_running": 0}
+    for host in hosts:
+        if host.get("updates"):
+            totals["updates"] += host["updates"]["total"]
+            totals["security"] += host["updates"]["security"]
+        if host.get("containers"):
+            totals["containers_running"] += host["containers"]["running"]
+    return totals
 
 
 def _container_sections(report: dict, findings: list[Finding]):

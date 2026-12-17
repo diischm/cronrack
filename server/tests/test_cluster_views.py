@@ -65,7 +65,7 @@ def test_list_shows_only_my_clusters(alice_client: Client, bob, live):
     assert "nas-cluster" in html
     assert "bobs-secret" not in html
     assert "1 problem pod" in html
-    assert "keeps crashing" in html
+    assert '<span class="st st--red">Needs you</span>' in html
 
 
 # --- detail page and JSON --------------------------------------------------------------------------------

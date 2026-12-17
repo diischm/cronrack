@@ -206,13 +206,13 @@ def test_title_shows_offline_not_the_stale_stored_status(alice_client: Client, a
     html = alice_client.get(f"/hosts/{host.pk}/settings/").content.decode()
     head = re.search(r'<div class="settings-head__title">(.*?)</div>', html, re.DOTALL).group(1)
 
-    assert '<span class="lamp lamp--off" aria-hidden="true"></span>' in head
-    assert "<strong>Offline</strong>" in head
+    assert '<span class="st st--offline">Offline</span>' in head
+    assert "lamp" not in head
     assert "All good" not in head
     assert "status-icon" not in head
 
 
-def test_title_shows_the_status_icon_when_online(alice_client: Client, host):
+def test_title_shows_the_status_word_when_online(alice_client: Client, host):
     Host.objects.filter(pk=host.pk).update(
         status="yellow", connected=True, latest_report=make_report(), last_seen_at=timezone.now()
     )
@@ -220,9 +220,8 @@ def test_title_shows_the_status_icon_when_online(alice_client: Client, host):
     html = alice_client.get(f"/hosts/{host.pk}/settings/").content.decode()
     head = re.search(r'<div class="settings-head__title">(.*?)</div>', html, re.DOTALL).group(1)
 
-    assert "status-icon--warn" in head
-    assert "Heads up" in head
-    assert "lamp--off" not in head
+    assert '<span class="st st--yellow">Heads up</span>' in head
+    assert "lamp" not in head
 
 
 # --- Settings: webhook ----------------------------------------------------------------

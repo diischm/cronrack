@@ -5,7 +5,7 @@
   <h2 class="section-title">{{ theme|capfirst }}</h2>
 
   <div class="sg-block sg-type">
-    <h3 class="sg-label">Type specimen: Manrope (UI), JetBrains Mono (code)</h3>
+    <h3 class="sg-label">Type specimen: Inter (UI), JetBrains Mono (code)</h3>
     <p class="page-title">2 things need you</p>
     <p class="page-sub">6 hosts · updated 2 min ago</p>
     <p class="section-title">While you were away</p>
@@ -148,13 +148,16 @@
   </div>
 
   <div class="sg-block">
-    <h3 class="sg-label">Lamps and status icons (components/status_icon.html: the shape says the status, the words are visually hidden next to it)</h3>
-    <div class="sg-row">
-      <span class="lamp-label">{% include "components/lamp.html" with status="red" %}{% include "components/status_icon.html" with status="red" %}</span>
-      <span class="lamp-label">{% include "components/lamp.html" with status="yellow" %}{% include "components/status_icon.html" with status="yellow" %}</span>
-      <span class="lamp-label">{% include "components/lamp.html" with status="green" %}{% include "components/status_icon.html" with status="green" %}</span>
-      <span class="lamp-label">{% include "components/lamp.html" with status="off" %}{% include "components/status_icon.html" with status="waiting" %}</span>
-    </div>
+    <h3 class="sg-label">Status words (.st): colour only for what needs you</h3>
+    <p class="sg-row">
+      <span class="st st--red">Needs you</span>
+      <span class="st st--yellow">Heads up</span>
+      <span class="st st--green">OK</span>
+      <span class="st st--offline">Offline</span>
+      <span class="st st--waiting">Waiting</span>
+      <span class="st st--maintenance">Maintenance</span>
+    </p>
+    <h3 class="sg-label">Status icons (components/status_icon.html: the shape says the status, the words are visually hidden next to it)</h3>
     {# The captions repeat the hidden words for sighted readers of this page only. #}
     <ul class="sg-row sg-icons">
       <li>{% include "components/status_icon.html" with status="green" %}<span aria-hidden="true">All good</span></li>
@@ -164,13 +167,6 @@
       <li>{% include "components/status_icon.html" with status="waiting" %}<span aria-hidden="true">Waiting</span></li>
       <li>{% include "components/status_icon.html" with status="example" %}<span aria-hidden="true">Example</span></li>
     </ul>
-    <p class="sg-row">Host offline right now: unlit lamp, no icon, the text says it.
-      <span class="lamp-label">{% include "components/lamp.html" with status="off" %}<span class="offline-note"><strong>Offline</strong> · last report 28 h ago</span></span></p>
-    <p class="sg-row">Lit next to unlit:
-      {% include "components/lamp.html" with status="red" %}{% include "components/lamp.html" with status="yellow" %}{% include "components/lamp.html" with status="green" %}{% include "components/lamp.html" with status="off" %}</p>
-    <p class="muted sg-row">Lamp next to text:
-      <span class="lamp-label">{% include "components/lamp.html" with status="red" %}homeserver went red</span>
-      <span class="lamp-label">{% include "components/lamp.html" with status="green" %}nas back online</span></p>
   </div>
 
   <div class="sg-block">

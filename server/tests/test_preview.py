@@ -78,7 +78,14 @@ def test_styleguide_renders_with_debug_and_is_csp_clean(client: Client) -> None:
 
     assert response.status_code == 200
     html = response.content.decode()
-    for component in ("btn--primary", "lamp--red", "lamp--amber", "lamp--green", "loader", "code"):
+    for component in (
+        "btn--primary",
+        "st--red",
+        "st--yellow",
+        "status-icon--good",
+        "loader",
+        "code",
+    ):
         assert component in html
     page = scan(html)
     assert all(script.get("src") for script in page.scripts)
@@ -153,9 +160,7 @@ def test_templates_follow_the_placeholder_and_csp_rules() -> None:
             assert "{#" not in line or "#}" in line, f"{template}: use {{% comment %}}"
 
 
-@pytest.mark.parametrize(
-    "template", ["components/loader.html", "components/lamp.html", "components/status_icon.html"]
-)
+@pytest.mark.parametrize("template", ["components/loader.html", "components/status_icon.html"])
 def test_components_render(template: str) -> None:
     html = render_to_string(template, {"status": "offline", "label": "Offline"})
     assert "{%" not in html

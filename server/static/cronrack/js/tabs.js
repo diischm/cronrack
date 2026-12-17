@@ -1,25 +1,16 @@
-// Glass host-detail tabs. Tabs adapted from SmoothUI (https://github.com/educlopez/smoothui),
-// MIT License, Copyright (c) 2024 Eduardo Calvo; rebuilt in plain JS. See THIRD_PARTY_NOTICES.md.
+// Host page tabs (WAI-ARIA tabs pattern). Loaded with defer on the host page only
+// (hosts/detail.html). Without JS the page stays one long column of panels.
 //
-// Loaded with defer on the host page only (hosts/detail.html). Glass only: in Legacy (or
-// without JS) the page stays one long column of panels, as it always was.
-//
-// Groups the page's existing sections into tabs (WAI-ARIA tabs pattern):
+// Groups the page's existing sections into tabs:
 //   Overview    "Needs your attention" + System + Disks
 //   Metrics / Docker / Systemd / Kubernetes   that app's panel, when the host has it
 // Fewer than two groups: no tabs. Each group's sections move into one role="tabpanel"; the
 // tabs are buttons in a role="tablist" with a roving tabindex (Left / Right / Home / End,
-// automatic activation). A sliding indicator follows the selected tab (--g-ind-x / --g-ind-w
-// set through the CSSOM). The last tab chosen for a host is remembered for
-// this browser session, so "Check now" (which reloads the page) keeps it. Labels are fixed
-// words; no host data is read or written. If the skin switches to Legacy while the page is
-// open (from another tab), it reloads once, so the Legacy layout comes back untouched.
+// automatic activation). The selected tab is underlined by CSS from aria-selected. The last
+// tab chosen for a host is remembered for this browser session, so "Check now" (which
+// reloads the page) keeps it. Labels are fixed words; no host data is read or written.
 (function () {
   "use strict";
-  const root = document.documentElement;
-  if (root.getAttribute("data-skin") !== "glass") {
-    return;
-  }
   const attention = document.querySelector(".attention");
   const panels = document.querySelector(".app-panels");
   if (!attention || !panels) {
@@ -45,30 +36,26 @@
 
   const STORE_KEY = "cronrack-host-tab:" + window.location.pathname;
   const list = document.createElement("div");
-  list.className = "g-tabs";
+  list.className = "tabs";
   list.setAttribute("role", "tablist");
   list.setAttribute("aria-label", "Host sections");
-  const indicator = document.createElement("span");
-  indicator.className = "g-tabs__ind";
-  indicator.setAttribute("aria-hidden", "true");
-  list.appendChild(indicator);
 
   const tabs = [];
   const tabpanels = [];
   groups.forEach((group) => {
     const tab = document.createElement("button");
     tab.type = "button";
-    tab.className = "g-tab";
-    tab.id = "g-tab-" + group.key;
+    tab.className = "tab";
+    tab.id = "tab-" + group.key;
     tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-controls", "g-tabpanel-" + group.key);
+    tab.setAttribute("aria-controls", "tabpanel-" + group.key);
     tab.textContent = group.label;
     list.appendChild(tab);
     tabs.push(tab);
 
     const box = document.createElement("div");
-    box.className = "g-tabpanel";
-    box.id = "g-tabpanel-" + group.key;
+    box.className = "tabpanel";
+    box.id = "tabpanel-" + group.key;
     box.setAttribute("role", "tabpanel");
     box.setAttribute("aria-labelledby", tab.id);
     box.tabIndex = 0;
@@ -85,12 +72,6 @@
   });
   panels.hidden = true; // now empty
 
-  function moveIndicator(tab) {
-    // offsetLeft is measured from the list's padding edge, the same origin as left: 0.
-    indicator.style.setProperty("--g-ind-x", tab.offsetLeft + "px");
-    indicator.style.setProperty("--g-ind-w", tab.offsetWidth + "px");
-  }
-
   function select(index, focus) {
     tabs.forEach((tab, i) => {
       const on = i === index;
@@ -98,7 +79,6 @@
       tab.tabIndex = on ? 0 : -1;
       tabpanels[i].hidden = !on;
     });
-    moveIndicator(tabs[index]);
     // On a phone the strip scrolls sideways: never leave the selected tab half hidden.
     tabs[index].scrollIntoView({ inline: "nearest", block: "nearest" });
     if (focus) {
@@ -139,6 +119,11 @@
   } catch (e) {
     start = 0;
   }
+  // A time range link (#panel-metrics) always opens the Metrics tab.
+  const metrics = groups.findIndex((group) => group.key === "metrics");
+  if (window.location.hash === "#panel-metrics" && metrics >= 0) {
+    start = metrics;
+  }
   select(start, false);
   // A time range link reloads the page with #panel-metrics. The browser tried to scroll there
   // while the panel was still hidden, so do it now that the tab is open.
@@ -148,22 +133,4 @@
       metricsTitle.scrollIntoView({ block: "center" });
     }
   }
-  // From now on the indicator slides; on load it is simply in place.
-  window.requestAnimationFrame(() => list.classList.add("g-tabs--live"));
-
-  // The indicator follows layout changes (rotation, font swap, window resize).
-  if (window.ResizeObserver) {
-    new ResizeObserver(() => {
-      const current = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
-      if (current) {
-        moveIndicator(current);
-      }
-    }).observe(list);
-  }
-
-  document.addEventListener("cronrack:appearance", () => {
-    if (root.getAttribute("data-skin") !== "glass") {
-      window.location.reload();
-    }
-  });
 })();

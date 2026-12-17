@@ -125,7 +125,7 @@ def owner_mood(owner_id: int, now: datetime) -> str:
             cluster_status(c, now, data)["status"]
             for c in Cluster.objects.filter(owner_id=owner_id)
         ]
-        statuses += network_status(network_summary(owner, now, data))
+        statuses += network_status(network_summary(owner, now, data, with_trend=False))
         return mood(statuses)
     except Exception:
         logger.exception("Butter's mood could not be worked out")
