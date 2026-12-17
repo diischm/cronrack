@@ -21,11 +21,10 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
     </a>
     <div class="settings-head__text">
-      {# Offline: the unlit lamp + "Offline" in words, no status icon (like the rack and the host page). #}
+      {# The status as a word, like the host page; colour only for red or yellow. #}
       <div class="settings-head__title">
-        {% if title_status.status == "offline" %}{% include "components/lamp.html" with status="off" %}{% endif %}
         <h1 class="page-title settings-head__name">{{ host.name }}</h1>
-        {% if title_status.status == "offline" %}<p class="offline-note settings-head__offline"><strong>Offline</strong></p>{% else %}{% include "components/status_icon.html" with status=title_status.status label=title_status.status_label %}{% endif %}
+        <span class="st st--{{ title_status.status }}">{% if title_status.status == "green" %}OK{% else %}{{ title_status.status_label }}{% endif %}</span>
       </div>
       <p class="page-sub">Host settings</p>
     </div>

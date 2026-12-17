@@ -1,8 +1,8 @@
 /* Install page (templates/pwa/install.html), the page the phone-install QR code opens.
    Standalone, like offline.css and with the same values: ground #0b0c0f, text #f5f5f7,
    muted rgba(235,235,245,.66), orange #f26b2e. Calm: no glows, no shadows, no pills behind
-   labels, no status dots, nothing that moves. Font: Inter, the Glass interface font
-   (glass.css), so the page matches the app it installs. */
+   labels, no status dots, nothing that moves. Font: Inter, the interface font (tokens.css),
+   so the page matches the app it installs. */
 
 @font-face {
   font-family: "Inter";

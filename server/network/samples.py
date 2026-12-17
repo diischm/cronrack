@@ -4,7 +4,7 @@ shape of network.presenters. Documentation
 addresses only (RFC 5737), plus the default public resolvers. Nothing here is ever counted."""
 
 from network import decide
-from network.presenters import _row, _sentence, with_words
+from network.presenters import NETWORK_COLOUR, _row, _sentence, with_words
 
 _ROUTER = {"name": "Router", "role": "gateway", "address": "192.0.2.1", "sent": 5}
 _BOX = {"name": "ISP box", "role": "local", "address": "192.0.2.254", "sent": 5}
@@ -99,14 +99,21 @@ def _latest(points):
 
 
 def sample_summary(name: str) -> dict:
-    state, point, points, _, _ = _STATES[name]
+    state, point, points, _, dns = _STATES[name]
     latest = _latest(points)
     shown = decide.points_for_display(latest, decide.chain_for_held(state, point, latest))
+    down = state in (decide.ROUTER_DOWN, decide.LOCAL_DOWN, decide.INTERNET_DOWN)
     return {
         "state": state,
+        "status": NETWORK_COLOUR.get(state, "unknown"),
         "text": decide.state_text(state, point),
         "points": with_words(shown),
         "url": "/dev/preview/network/?net=" + name,
+        # The Console strip's figures (fixed sample numbers).
+        "latency": "—" if down else ("64 ms" if name == "slow" else "18 ms"),
+        "dns": dns if dns.endswith("ms") else "—",
+        "loss": "100%" if down else "0%",
+        "trend": _trend(5),
     }
 
 

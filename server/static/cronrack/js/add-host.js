@@ -12,7 +12,7 @@
 // - Polls /api/v1/hosts/<id>/status.json every 3s, only while the tab is visible; a tab
 //   that becomes visible again checks at once and goes on polling.
 // - First report (status no longer "waiting", or report_received_at set): the loader
-//   becomes the host's lamp + "Connected", steps 2 and 3 are marked done, "Go to host"
+//   becomes "Connected" + the host's status word, steps 2 and 3 are marked done, "Go to host"
 //   appears and a toast says "<name> is connected." (messages.js, textContent only).
 // - 10 minutes without a report: polling stops and the agent commands + "Keep waiting"
 //   appear; "Keep waiting" polls for another 10 minutes.
@@ -30,15 +30,14 @@
   const WAIT_MS = 10 * 60 * 1000;
   const HOST_PATH = /^\/hosts\/\d+\/$/;
 
-  // Lamp class, status icon kind and its words per status (words = presenters.STATUS_LABELS).
-  // The icon is a clone from <template id="status-icons"> (base.html). Offline: no icon,
-  // the word is shown as text instead (an unlit lamp never gets an icon).
-  const LOOKS = {
-    red: ["lamp--red", "bad", "Needs you"],
-    yellow: ["lamp--amber", "warn", "Heads up"],
-    green: ["lamp--green", "good", "All good"],
-    offline: ["lamp--off", null, "Offline"],
-    maintenance: ["lamp--off", "info", "Maintenance"],
+  // The status word per status (words = presenters.STATUS_LABELS; "OK" for green, like the
+  // overview), shown after "Connected". Colour only for red and yellow (.st, components.css).
+  const WORDS = {
+    red: "Needs you",
+    yellow: "Heads up",
+    green: "OK",
+    offline: "Offline",
+    maintenance: "Maintenance",
   };
 
   const TOKEN_HIDDEN = "Token hidden. If you still need it, rotate the token in Host settings.";
@@ -67,7 +66,6 @@
   const hostPath = "/hosts/" + hostId + "/";
 
   const loader = document.getElementById("connect-loader");
-  const lampSlot = document.getElementById("connect-lamp");
   const line = document.getElementById("connect-line");
   const sub = document.getElementById("connect-sub");
   const nameEl = document.getElementById("connect-name");
@@ -157,17 +155,10 @@
   });
 
   // --- states ----------------------------------------------------------------------------
-  // The loader's slot shows a lamp instead: lit in the host's status colour, or unlit.
-  function showLamp(lampClass) {
+  // Done waiting (connected or gave up): the loader goes.
+  function stopLoader() {
     if (loader) {
       loader.hidden = true;
-    }
-    if (lampSlot) {
-      const lamp = document.createElement("span");
-      lamp.className = "lamp " + lampClass;
-      lamp.setAttribute("aria-hidden", "true");
-      lampSlot.replaceChildren(lamp);
-      lampSlot.hidden = false;
     }
   }
 
@@ -199,19 +190,14 @@
     timer = null;
     window.removeEventListener("beforeunload", confirmLeave);
 
-    const look = Object.prototype.hasOwnProperty.call(LOOKS, status) ? LOOKS[status] : null;
-    showLamp(look ? look[0] : "lamp--off");
+    stopLoader();
     if (line) {
       line.textContent = "Connected";
-      const icons = document.getElementById("status-icons");
-      const proto = look && look[1] && icons ? icons.content.querySelector(".status-icon--" + look[1]) : null;
-      if (proto) {
-        const icon = proto.cloneNode(true);
-        icon.setAttribute("title", look[2]);
-        icon.querySelector(".visually-hidden").textContent = look[2];
-        line.append(" ", icon);
-      } else if (look) {
-        line.append(" · " + look[2]);
+      if (Object.prototype.hasOwnProperty.call(WORDS, status)) {
+        const word = document.createElement("span");
+        word.className = "st st--" + status;
+        word.textContent = WORDS[status];
+        line.append(" · ", word);
       }
     }
     if (sub) {
@@ -237,7 +223,7 @@
     gaveUp = true;
     window.clearTimeout(timer);
     timer = null;
-    showLamp("lamp--off"); // unlit: not connected, and no longer checking
+    stopLoader(); // not connected, and no longer checking
     if (sub) {
       sub.textContent = "Stopped checking after 10 minutes.";
     }
@@ -252,9 +238,6 @@
       deadline = Date.now() + WAIT_MS;
       if (stuck) {
         stuck.hidden = true;
-      }
-      if (lampSlot) {
-        lampSlot.hidden = true;
       }
       if (loader) {
         loader.hidden = false;

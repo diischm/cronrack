@@ -420,7 +420,9 @@ def test_the_rate_limit_is_per_user(alice_client: Client, alice, bob):
 
 def test_appearance_tab_has_the_theme_pickers(alice_client: Client):
     html = alice_client.get("/settings/appearance/").content.decode()
-    assert 'type="radio" name="skin" value="glass"' in html
+    for theme in ("light", "dark", "system"):
+        assert f'type="radio" name="theme" value="{theme}"' in html
+    assert 'name="skin"' not in html
     assert ">Reduce animations<" in html
 
 

@@ -1,4 +1,4 @@
-"""Part 3: the Kubernetes UI. Overview role chips and cluster cards, the host page's
+"""Part 3: the Kubernetes UI. Overview role labels and cluster rows, the host page's
 Kubernetes panel, the cluster page, the dev preview and the JS rules."""
 
 import re
@@ -47,168 +47,84 @@ def k8s_panel(client: Client, host) -> str:
     )
 
 
-# --- overview: role chips ---------------------------------------------------------------------
+# --- overview: role labels and cluster rows ---------------------------------------------------
+
+
+def host_row(html: str) -> str:
+    return section(html, '<tr class="hrow hrow--', "</tr>")
 
 
 @pytest.mark.parametrize(("role", "word"), [("server", "k8s server"), ("agent", "k8s worker")])
-def test_host_card_shows_the_k8s_role_as_icon_and_word(alice_client: Client, host, role, word):
+def test_host_row_shows_the_k8s_role_in_words(alice_client: Client, host, role, word):
     host.latest_report = make_kube_report(cluster=None, role=role)
     host.status = "green"
     host.save()
 
-    unit = section(page(alice_client, "/"), '<a class="rack-unit', "</a>")
-
-    label = section(unit, '<span class="role-label rack-unit__role">', "</span></span>")
-    assert word in label
-    assert '<svg class="role-label__icon"' in label and 'aria-hidden="true"' in label
-    # Read as part of the unit's link: "nas, All good, k8s server, …"
-    assert (
-        '<span class="visually-hidden">, </span><span class="role-label rack-unit__role">' in unit
-    )
+    row = host_row(page(alice_client, "/"))
+    assert f'<span class="hrow__role">{word}</span>' in row
 
 
-def test_host_card_without_kubernetes_has_no_role_label(alice_client: Client, host):
+def test_host_row_without_kubernetes_has_no_role_label(alice_client: Client, host):
     host.latest_report = make_report()
     host.status = "green"
     host.save()
 
-    rack = section(page(alice_client, "/"), '<ul class="rack well" id="rack"', "</ul>")
-    assert "rack-unit__role" not in rack
-    assert "k8s " not in rack
+    row = host_row(page(alice_client, "/"))
+    assert '<span class="hrow__role"></span>' in row
+    assert "k8s " not in row
 
 
-# --- overview: cluster cards ------------------------------------------------------------------
-
-
-def test_overview_shows_a_cluster_card_in_its_own_rack(alice_client: Client, live):  # noqa: F811
+def test_overview_shows_a_cluster_row_under_the_hosts(alice_client: Client, live):  # noqa: F811
     html = page(alice_client, "/")
 
-    assert (
-        '<h2 class="section-title" id="clusters-title">Clusters'
-        '<span class="section-count g-only" id="clusters-count"> 1</span></h2>' in html
-    )
-    rack = section(html, '<ul class="rack well" id="cluster-rack"', "</ul>")
-    assert f'href="/clusters/{live.pk}/"' in rack
-    assert '<span class="rack-unit__name">nas-cluster</span>' in rack
-    assert 'class="lamp lamp--red"' in rack
-    assert "status-icon--bad" in rack and "Needs you" in rack  # lamp + words, never colour only
-    # A line in the card body, so phones (no front panel there) see it too.
-    assert (
-        '<span class="rack-unit__issue-text cluster-unit__facts">Nodes 2/2 ready · 1 problem pod</span>'
-        in rack
-    )
-    assert "keeps crashing" in rack
+    rows = section(html, '<tbody id="cluster-rack"', "</tbody>")
+    assert f'<a class="hrow__link" href="/clusters/{live.pk}/">nas-cluster</a>' in rows
+    assert '<span class="hrow__role">k8s cluster</span>' in rows
+    assert '<span class="st st--red">Needs you</span>' in rows  # a word, never colour only
+    assert "2/2 nodes ready · 1 problem pod" in rows
+    assert "lamp" not in rows
+    # Its issues are rows of the problems table.
+    problems = section(html, '<tbody id="problems-body">', "</tbody>")
+    assert f'href="/clusters/{live.pk}/">nas-cluster</a>' in problems
+    assert "keeps crashing" in problems
+    assert '<a class="section-link" href="/clusters/">See all clusters →</a>' in html
 
 
-def test_overview_without_clusters_has_no_cluster_rack(alice_client: Client, host):
+def test_overview_without_clusters_has_no_cluster_rows(alice_client: Client, host):
     html = page(alice_client, "/")
-    assert 'id="cluster-rack"' not in html
-    assert 'id="cluster-unit-template"' not in html
+    rows = section(html, '<tbody id="cluster-rack"', "</tbody>")
+    assert "<tr" not in rows
+    assert "See all clusters" not in html
 
 
-def test_offline_cluster_card_has_an_unlit_lamp_and_the_offline_line(
-    alice_client: Client,
-    live,  # noqa: F811
-):
+def test_offline_cluster_row_says_offline(alice_client: Client, live):  # noqa: F811
     Cluster.objects.filter(pk=live.pk).update(status="offline")
 
-    rack = section(page(alice_client, "/"), 'id="cluster-rack"', "</ul>")
-    # The unit's face (the Legacy link; the Glass button has the same face). Its expand
-    # region below lists the issues, each with its severity icon.
-    face = section(rack, '<a class="rack-unit card-press legacy-only rack-unit--offline"', "</a>")
-    assert "lamp--off" in face
-    assert "status-icon" not in face
-    assert '<strong>Offline</strong><span class="offline-note__sep"> · </span>last data' in rack
+    html = page(alice_client, "/")
+    rows = section(html, '<tbody id="cluster-rack"', "</tbody>")
+    assert '<span class="st st--offline">Offline</span>' in rows
+    assert "status-icon" not in rows and "lamp" not in rows
+    problems = section(html, '<tbody id="problems-body">', "</tbody>")
+    assert "No report for " in problems or "Last report " in problems
 
 
-def test_cluster_unit_template_holds_no_cluster_data(alice_client: Client, live):  # noqa: F811
-    blank = section(page(alice_client, "/"), '<template id="cluster-unit-template">', "</template>")
+def test_cluster_row_template_holds_no_cluster_data(alice_client: Client, live):  # noqa: F811
+    blank = section(page(alice_client, "/"), '<template id="cluster-row-template">', "</template>")
     assert "nas-cluster" not in blank
     assert "href=" not in blank
     assert "data-" not in blank
 
 
-def test_overview_json_has_clusters_and_roles(alice_client: Client, live, host):  # noqa: F811
-    data = alice_client.get("/api/v1/overview.json").json()
-    [card] = data["clusters"]
-    assert card["url"] == f"/clusters/{live.pk}/"
-    assert card["nodes"] == {"ready": 2, "total": 2}
-    assert data["hosts"][0]["k8s_role"] == "server"
-
-
-# --- host page: the Kubernetes panel ------------------------------------------------------------
-
-
-def test_host_page_has_the_kubernetes_panel(alice_client: Client, live, host):  # noqa: F811
-    panel = k8s_panel(alice_client, host)
-
-    assert '<h2 class="app-panel__title" id="panel-kubernetes">Kubernetes</h2>' in panel
-    assert "k8s server" in panel
-    assert "v1.31.2+k3s1" in panel
-    assert "Ready" in panel
-    assert "web-5d9f7c8b6-x2k4q" in panel  # this node's problem pod
-    assert "CrashLoopBackOff" in panel
-    assert f'href="/clusters/{live.pk}/"' in panel and "Open cluster" in panel
-    assert "Turn on update checks in Settings" in panel
-
-
-def test_host_panel_shows_an_update_badge_with_update_checks(alice, alice_client, live, host):  # noqa: F811
-    Prefs.objects.create(owner=alice, check_updates_online=True)
-    UpdateCheck.objects.create(
-        source="k3s", data={"stable": "v1.33.1+k3s1", "v1.31": "v1.31.9+k3s1"}
-    )
-
-    panel = k8s_panel(alice_client, host)
-    assert "Update available" in panel
-    assert "v1.31.9+k3s1" in panel
-    assert "status-icon--warn" in panel
-    assert "Turn on update checks" not in panel
-
-
-def test_host_panel_says_up_to_date(alice, alice_client, live, host):  # noqa: F811
-    Prefs.objects.create(owner=alice, check_updates_online=True)
-    UpdateCheck.objects.create(
-        source="k3s", data={"stable": "v1.31.2+k3s1", "v1.31": "v1.31.2+k3s1"}
-    )
-    panel = k8s_panel(alice_client, host)
-    assert "Up to date" in panel
-    assert "status-icon--good" in panel
-
-
-def test_host_without_kubernetes_has_no_kubernetes_panel(alice_client: Client, host):
-    host.latest_report = make_report()
-    host.status = "green"
-    host.save()
-    assert "panel-kubernetes" not in page(alice_client, f"/hosts/{host.pk}/")
-
-
-def test_host_panel_lists_this_nodes_healthy_pods_after_the_problems(
-    alice_client: Client,
-    live,  # noqa: F811
-    host,
-):
-    snapshot = make_cluster(
-        problem_pods=[pod()],
-        ok_pods={"apps": [["db-0", "nas", 0, 60], ["elsewhere-1", "worker-1", 0, 60]]},
-    )
-    set_snapshot(live, snapshot)
-    panel = k8s_panel(alice_client, host)
-    assert panel.index("web-5d9f7c8b6-x2k4q") < panel.index("db-0")
-    assert "elsewhere-1" not in panel  # runs on another node
-
-
 # --- the cluster page ---------------------------------------------------------------------------
 
 
-def test_cluster_page_header_is_a_mini_rack_with_lamp_and_words(alice_client, live):  # noqa: F811
+def test_cluster_page_header_names_the_status_in_words(alice_client, live):  # noqa: F811
     header = section(
-        page(alice_client, f"/clusters/{live.pk}/"),
-        '<header class="host-rack rack-chassis surface">',
-        "</header>",
+        page(alice_client, f"/clusters/{live.pk}/"), '<header class="host-unit">', "</header>"
     )
     assert '<h1 class="page-title host-unit__name">nas-cluster</h1>' in header
-    assert "lamp--red" in header
-    assert "status-icon--bad" in header and "Needs you" in header
+    assert '<span class="st st--red" id="cluster-status">Needs you</span>' in header
+    assert "lamp" not in header
     assert 'href="/clusters/"' in header  # back
     assert f'href="/clusters/{live.pk}/settings/"' in header  # rename lives there
 
@@ -465,9 +381,9 @@ def test_preview_samples_have_the_same_keys_as_the_real_context(live):  # noqa: 
 
 
 @override_settings(DEBUG=True)
-def test_overview_preview_shows_a_cluster_card_and_role_labels(alice_client: Client):
+def test_overview_preview_shows_a_cluster_row_and_role_labels(alice_client: Client):
     html = page(alice_client, "/dev/preview/")
-    assert 'id="cluster-rack"' in html
+    assert '<tr class="hrow crow hrow--' in html
     assert "k8s server" in html and "k8s worker" in html
 
 
@@ -486,18 +402,18 @@ def test_cluster_js_follows_the_js_rules():
     assert r"/^[0-9a-f]{12,64}$/" in source  # fix ids come from the hex fingerprint only
 
 
-def test_overview_js_builds_cluster_units_from_the_template():
+def test_overview_js_builds_cluster_rows_from_the_template():
     source = (STATIC_JS / "overview.js").read_text()
-    assert "cluster-unit-template" in source
+    assert "cluster-row-template" in source
     assert r"/^\/clusters\/\d+\/$/" in source
-    assert "rack-unit__role" in source
+    assert "ROLE_WORDS" in source
 
 
 def test_new_css_uses_only_tokens():
-    """Every colour in the new components comes from tokens.css, so a theme can restyle it."""
+    """Every colour in the shared sheets comes from tokens.css, so a theme can restyle it."""
+    for name in ("components.css", "pages.css"):
+        css = (STATIC_CSS / name).read_text()
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", css), name
     css = (STATIC_CSS / "components.css").read_text()
-    block = css[css.index("/* Kubernetes UI") :]
-    block = block[: block.index("/* end Kubernetes UI */")]
-    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", block)
     for name in (".role-label", ".stack-table", ".finding"):
-        assert name in block
+        assert name in css

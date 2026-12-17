@@ -1,18 +1,38 @@
 """Development-only pages. Each view returns 404 unless DEBUG is on."""
 
 import copy
+import math
 
 from django.conf import settings
 from django.contrib.staticfiles.views import serve
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
+from django.utils import timezone
 
 from hosts import butter
+from hosts.presenters import overview_totals, problems
 from hosts.samples import PREVIEW_CONTEXT, PREVIEW_STATES, with_summaries
+from metrics.sparks import SPARK_BUCKETS, spark_path
 from network.samples import NETWORK_STATES, sample_context, sample_summary
 
 XSS_SCRIPT = "<script>alert(1)</script>"
 XSS_IMG = '"><img src=x onerror=alert(1)>'
+
+
+def console_rows(context: dict) -> None:
+    """What overview_context() adds for the Console overview, worked out from the sample rows:
+    a made-up CPU line per host (fixed numbers, no data), meters by key, the problems table,
+    the rail totals, and the network in the headline count when it is down or slow."""
+    for host in context["hosts"]:
+        base = 15 + host["id"] * 9 % 50
+        line = [base + 12 * math.sin((i + host["id"]) / 4) for i in range(SPARK_BUCKETS)]
+        host["cpu_spark"] = "" if host["status"] == "offline" else spark_path(line)
+        host["meter_by_key"] = {m["key"]: m for m in host.get("meters", [])}
+    network_status = butter.network_status(context.get("network"))
+    if network_status and network_status[0] in ("red", "yellow"):
+        context["attention_count"] += 1
+    context["problems"] = problems(context, {}, timezone.now())
+    context["totals"] = overview_totals(context["hosts"])
 
 
 def preview(request: HttpRequest) -> HttpResponse:
@@ -54,6 +74,7 @@ def preview(request: HttpRequest) -> HttpResponse:
         )
     net = request.GET.get("net")
     context["network"] = sample_summary(net) if net in NETWORK_STATES else None
+    console_rows(context)
     mood = request.GET.get("butter")
     context["butter"] = {"mood": mood if mood in butter.MOODS else butter.overview_mood(context)}
     return render(request, "hosts/overview.html", context)

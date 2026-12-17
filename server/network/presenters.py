@@ -35,6 +35,15 @@ SENTENCES = {
     decide.DNS_FAILING: "The internet answers, but names can't be looked up.",
     decide.UNKNOWN: "The agent that measures your network isn't reporting, so nothing is known.",
 }
+# The strip's colour per state, the same as Butter reads it (hosts.butter.NETWORK_STATUS).
+NETWORK_COLOUR = {
+    decide.STATE_OK: "green",
+    decide.ROUTER_DOWN: "red",
+    decide.LOCAL_DOWN: "red",
+    decide.INTERNET_DOWN: "red",
+    decide.INTERNET_SLOW: "yellow",
+    decide.DNS_FAILING: "yellow",
+}
 TREND_BUCKETS = 96  # 24 h in 15-minute steps
 TREND_HOURS = 24
 TREND_W = 96
@@ -83,18 +92,45 @@ def _strip_points(network: Network, latest, known: bool) -> list[dict[str, str]]
     return with_words(points)
 
 
-def network_summary(user, now: datetime, data: OwnerData | None = None) -> dict[str, Any] | None:
-    """The overview strip; None (nothing rendered) until some agent reports network data."""
+def network_summary(
+    user, now: datetime, data: OwnerData | None = None, with_trend: bool = True
+) -> dict[str, Any] | None:
+    """The overview strip; None (nothing rendered) until some agent reports network data.
+    with_trend=False skips the 24 h trend query (Butter only needs the state)."""
     resolved = _resolve(user, now, data)
     if resolved is None:
         return None
-    network, _, latest, known = resolved
+    network, view, latest, known = resolved
     state, point = _state(network, known)
+    shown = _strip_points(network, latest, known)
+    # The Internet's numbers and 24 h trend, the same as its row on the Network page.
+    internet = next((r for r in _rows(latest, shown) if r["kind"] == "internet"), None)
+    no_trend = {"has_data": False, "line": "", "bars": [], "top": "—", "w": TREND_W, "h": TREND_H}
+    trend = no_trend
+    latency = loss = "—"
+    if internet is not None and known:
+        latency, loss = internet["latency"], internet["loss"]
+        if with_trend:
+            samples = list(
+                NetworkSample.objects.filter(
+                    host=view.host, at__gte=now - timedelta(hours=TREND_HOURS)
+                ).only("at", "data")
+            )
+            try:
+                trend = _trend(samples, internet["name"], now)
+            except (TypeError, ValueError, KeyError, IndexError):
+                trend = no_trend  # a malformed stored sample: no line, never a 500
     return {
         "state": state,
+        # The strip's colour: red / yellow like Butter reads it; unknown stays grey.
+        "status": NETWORK_COLOUR.get(state, "unknown"),
         "text": decide.state_text(state, point),
-        "points": _strip_points(network, latest, known),
+        "points": shown,
         "url": reverse("network"),
+        "latency": latency,
+        "loss": loss,
+        "dns": _facts(network, view, latest, now)["dns"] if known else "—",
+        "trend": trend,
     }
 
 

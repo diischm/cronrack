@@ -1,0 +1,10 @@
+{# PLACEHOLDER — Apo owns the final version #}{% comment %}
+  One row of the overview's problems table (hosts.presenters.problems): severity word,
+  subject, what is wrong, for how long. A 3px edge in the severity colour sits next to the
+  word, so colour is never alone. blank=True: the copy in <template id="problem-row-template">.
+{% endcomment %}<tr class="prob{% if not blank %} prob--{{ problem.status }}{% endif %}">
+  <td class="prob__sev"><span class="st{% if not blank %} st--{{ problem.status }}{% endif %}">{% if not blank %}{{ problem.status_label }}{% endif %}</span></td>
+  <th scope="row" class="prob__name"><a class="prob__link"{% if not blank %} href="{{ problem.url }}"{% endif %}>{% if not blank %}{{ problem.name }}{% endif %}</a></th>
+  <td class="prob__text">{% if not blank %}{{ problem.text }}{% endif %}</td>
+  <td class="r dim prob__since">{% if not blank %}{{ problem.since }}{% endif %}</td>
+</tr>

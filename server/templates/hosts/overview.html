@@ -1,18 +1,16 @@
-{# PLACEHOLDER — Apo owns the final version #}
-{% extends "base.html" %}
+{# PLACEHOLDER — Apo owns the final version #}{% extends "base.html" %}
 {% load static %}
 
 {% block title %}Overview · CronRack{% endblock %}
 {% block nav_overview %}aria-current="page"{% endblock %}
 {% block main_class %}app-main--wide{% endblock %}
-{% block extra_head %}<script src="{% static 'cronrack/js/overview.js' %}" defer></script>
-<script src="{% static 'cronrack/js/host-preview.js' %}" defer></script>{% endblock %}
+{% block extra_head %}<script src="{% static 'cronrack/js/overview.js' %}" defer></script>{% endblock %}
 
 {% comment %}
-  Phone: "Check all now" is an icon key in the top bar (between the theme key and Add
-  host). Works without JS (redirects back here with a flash message, shown as a toast);
-  actions.js sends it with fetch and shows the result as a toast. Hidden from 900px,
-  where the labelled key in the page header does the same.
+  Phone: "Check all now" is an icon key in the top bar (between the theme key and Add host).
+  Works without JS (redirects back here with a flash message, shown as a toast); actions.js
+  sends it with fetch and shows the result as a toast. Hidden from 900px, where the labelled
+  key in the page head does the same.
 {% endcomment %}
 {% block topbar_keys %}
         <form class="js-fetch-action topbar__form" method="post" action="{% url 'host-collect-all' %}" data-action="check-all" data-loader="check-all-loader">
@@ -23,194 +21,106 @@
         </form>
 {% endblock %}
 
-{# Glass: when this page last heard from a host, next to the version (desktop only). #}
-{% block topbar_meta %}{% if hosts %}<p class="side-version g-only" id="overview-updated">updated {{ updated_human }}</p>{% endif %}{% endblock %}
-
 {% comment %}
-  Legacy phone (<900px) shows: headline, the host rack, "While you were away".
-  Everything marked desk-only (actions, tiles, the units' front panels) appears from 900px.
-  Glass: the network strip first, then Needs attention, then [chips + Add host + the Hosts
-  rack | While you were away], then Clusters. No header row, no tiles, no visible section
-  titles: each section keeps a visually-hidden heading. The page's one visible line is the
-  answer ("3 things need you" / "All good", #g-overview-title), not a section title.
-  overview.js refreshes the strip, headline, subline, tiles, chips and racks every 60s
-  (handoff 5.3); the ids below are fixed hooks for it.
-
-  "Check all now" is Legacy only here. Glass has no such key on the overview for now; the
-  honest round (actions.js, the Dynamic Island in glass.js) stays in place for when it
-  returns. Check now on a card or a unit is unaffected.
+  The Console overview (mock A, approved by dimi on Dec 17 2026). Top to bottom:
+    head      Butter (80px, bottom-aligned) | the answer + subline | Check all, Add host
+    main      network strip (only with network data) → problems table → hosts table
+              (host rows, each with a peek row; then the cluster rows)
+    rail      pending updates + containers running, then "While you were away"
+  From 1200px the rail sits right of the main column, below that under it. No section
+  titles: every section has a visually-hidden heading, and the one visible line is the answer.
+  Status is always a word; colour only for what needs you.
+  overview.js refreshes the head, the strip, the problems, the rows, the totals and the
+  activity every 60s from /api/v1/overview.json, cloning the <template>s below. The ids are
+  its hooks.
 {% endcomment %}
 {% block content %}
-  {# Butter the Cat beside the answer (components/butter.html). Glass only: Legacy keeps its own header. #}
-  <div class="overview-hello g-only">
+  <div class="ov-head">
     {% include "components/butter.html" %}
-    <h1 class="g-only g-headline" id="g-overview-title">{% if not hosts %}No hosts yet{% elif attention_count %}{{ attention_count }} thing{{ attention_count|pluralize }} need{{ attention_count|pluralize:"s," }} you{% else %}All good{% endif %}</h1>
-  </div>
-  {% if network %}{% include "components/network_strip.html" with network=network %}{% endif %}
-  <template id="net-strip-template">{% include "components/network_strip.html" with blank=True %}</template>
-  <template id="net-point-template">{% include "components/network_point.html" with point=None %}</template>
-  <template id="net-icons"><span data-kind="you">{% include "components/net_icon.html" with kind="you" %}</span><span data-kind="router">{% include "components/net_icon.html" with kind="router" %}</span><span data-kind="switch">{% include "components/net_icon.html" with kind="switch" %}</span><span data-kind="box">{% include "components/net_icon.html" with kind="box" %}</span><span data-kind="internet">{% include "components/net_icon.html" with kind="internet" %}</span></template>
-  <p class="visually-hidden" id="net-announce" role="status" aria-live="polite"></p>
-  <div class="page-head overview-head legacy-only">
-    <div class="overview-head__text">
-      <h1 class="page-title" id="overview-title">{% if not hosts %}No hosts yet{% elif attention_count %}{{ attention_count }} thing{{ attention_count|pluralize }} need{{ attention_count|pluralize:"s," }} you{% else %}All good{% endif %}</h1>
-      <p class="page-sub overview-head__sub">
-        <span id="overview-sub">{{ hosts|length }} host{{ hosts|length|pluralize }}{% if hosts %} · updated {{ updated_human }}{% endif %}</span>
+    <div class="ov-head__text">
+      <h1 class="ov-head__title" id="overview-title">{% if not hosts %}No hosts yet{% elif attention_count %}{{ attention_count }} thing{{ attention_count|pluralize }} need{{ attention_count|pluralize:"s," }} you{% else %}All good{% endif %}</h1>
+      <p class="ov-head__sub">
+        <span id="overview-sub">{{ hosts|length }} host{{ hosts|length|pluralize }}{% if clusters %} · {{ clusters|length }} cluster{{ clusters|length|pluralize }}{% endif %}{% if hosts %} · {{ hosts_online }} online · updated {{ updated_human }}{% endif %}</span>
         {# Shown by overview.js while /api/v1/overview.json can't be reached; the page keeps its content. #}
-        <span class="refresh-failed" id="refresh-failed" role="status" hidden>{% include "components/status_icon.html" with status="yellow" label="Warning" %}<span>Offline — retrying</span></span>
-        <span class="loader loader--sm surface" role="status" aria-label="Checking all hosts" id="check-all-loader" hidden><span></span><span></span><span></span></span>
+        <span class="refresh-failed" id="refresh-failed" role="status" hidden>Offline, retrying</span>
+        <span class="loader loader--sm" role="status" aria-label="Checking all hosts" id="check-all-loader" hidden><span></span><span></span><span></span></span>
       </p>
     </div>
-    {% comment %}
-      Desktop (>= 900px): "Check all now" + "Add host" next to the headline. On Legacy phones
-      both live in the top bar instead (topbar_keys above, and base.html's Add host key).
-      The result appears as a toast (actions.js), not under the keys.
-    {% endcomment %}
-    <div class="overview-head__actions desk-only">
+    <div class="ov-head__keys desk-only">
       <form class="js-fetch-action" method="post" action="{% url 'host-collect-all' %}" data-action="check-all" data-loader="check-all-loader">
         {% csrf_token %}
-        <button type="submit" class="btn btn--head">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"></path><path d="M21 3v6h-6"></path></svg>
-          Check all now
-        </button>
+        <button type="submit" class="btn btn--head">Check all</button>
       </form>
-      <a class="btn btn--primary btn--head desk-only" href="{% url 'host-add' %}">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
-        Add host
-      </a>
+      <a class="btn btn--primary btn--head" href="{% url 'host-add' %}">Add host</a>
     </div>
   </div>
 
-  {# Legacy only: Glass shows these counts as the filter chips above the Hosts rack. #}
-  <section class="summary desk-only legacy-only" aria-label="Summary">
-    <div class="surface tile tile--red">
-      <div class="tile__label"><svg class="tile__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg><span>Needs you</span></div>
-      <p class="tile__value"><span id="tile-red">{{ status_counts.red }}</span> <span class="tile__unit" id="tile-red-unit">host{{ status_counts.red|pluralize }}</span></p>
-    </div>
-    <div class="surface tile tile--yellow">
-      <div class="tile__label"><svg class="tile__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg><span>Heads up</span></div>
-      <p class="tile__value"><span id="tile-yellow">{{ status_counts.yellow }}</span> <span class="tile__unit" id="tile-yellow-unit">host{{ status_counts.yellow|pluralize }}</span></p>
-    </div>
-    <div class="surface tile tile--green">
-      <div class="tile__label"><svg class="tile__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg><span>All good</span></div>
-      <p class="tile__value"><span id="tile-green">{{ status_counts.green }}</span> <span class="tile__unit" id="tile-green-unit">host{{ status_counts.green|pluralize }}</span></p>
-    </div>
-    <div class="surface tile tile--online">
-      <div class="tile__label">
-        <svg class="tile__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"></rect><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg>
-        <span>Hosts online</span>
-      </div>
-      <p class="tile__value"><span id="tile-online">{{ hosts_online }}</span> <span class="tile__unit" id="tile-online-unit">of {{ hosts|length }}</span></p>
-      {# Always rendered (hidden at 0) so overview.js can show it after a refresh. #}
-      <p class="offline-note tile__offline" id="tile-offline"{% if not status_counts.offline %} hidden{% endif %}><svg class="tile__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg><span id="tile-offline-text"><strong>Offline</strong> · {{ status_counts.offline }} host{{ status_counts.offline|pluralize }}</span></p>
-    </div>
-  </section>
+  <div class="ov-body" id="overview-body">
+    <div class="ov-main">
+      {% if network %}{% include "components/network_strip.html" with network=network %}{% endif %}
+      <template id="net-strip-template">{% include "components/network_strip.html" with blank=True %}</template>
+      <template id="net-point-template">{% include "components/network_point.html" with point=None %}</template>
+      <template id="net-icons"><span data-kind="you">{% include "components/net_icon.html" with kind="you" %}</span><span data-kind="router">{% include "components/net_icon.html" with kind="router" %}</span><span data-kind="switch">{% include "components/net_icon.html" with kind="switch" %}</span><span data-kind="box">{% include "components/net_icon.html" with kind="box" %}</span><span data-kind="internet">{% include "components/net_icon.html" with kind="internet" %}</span></template>
+      <p class="visually-hidden" id="net-announce" role="status" aria-live="polite"></p>
 
-  {% comment %}
-    Glass only (.g-only): "Needs attention", full width. One short card per host AND cluster
-    whose status is red, yellow or offline, in backend order (hosts first), the same set
-    attention_count counts for the headline. Not rendered when empty (no gap); overview.js
-    adds or removes it from <template id="g-attention-template"> when a refresh changes that.
-  {% endcomment %}
-  {% if attention_count %}{% include "hosts/_attention.html" %}{% endif %}
-  <template id="g-attention-template">{% include "hosts/_attention.html" with blank=True %}</template>
-  <template id="g-away-template">{% include "hosts/_away_glass.html" with blank=True %}</template>
-  <template id="attention-card-template">{% include "components/attention_card.html" with blank=True %}</template>
-  <template id="activity-row-template">{% include "components/activity_row.html" with blank=True %}</template>
+      {# Problems: hidden (not removed) when there are none, so a refresh can fill it again. #}
+      <section class="surface ov-box" id="problems" aria-labelledby="problems-title"{% if not problems %} hidden{% endif %}>
+        <h2 class="visually-hidden" id="problems-title">Needs you</h2>
+        <table class="ctable ctable--problems">
+          <thead><tr><th scope="col">Severity</th><th scope="col">Host</th><th scope="col">Problem</th><th scope="col" class="r">Duration</th></tr></thead>
+          <tbody id="problems-body">{% for problem in problems %}{% include "components/problem_row.html" with problem=problem %}{% endfor %}</tbody>
+        </table>
+      </section>
+      <template id="problem-row-template">{% include "components/problem_row.html" with blank=True %}</template>
 
-  {# Legacy from 1200px (pages.css): rack left, "While you were away" right; DOM order = visual order. #}
-  {# Glass: everything is inside .overview-hosts (glass.css grid), Legacy's away box is hidden. #}
-  <div class="overview-body{% if activity %} overview-body--split{% endif %}" id="overview-body">
-    {% comment %}
-      The rack (components.css "Rack", glass.css "Rack"): a raised chassis with two decorative
-      ears, and a recessed bay (the <ul>) holding one server unit per host, in backend order
-      (red → yellow → green, then by name). One column of units at every width.
-      0 hosts: the Welcome example unit (template only, never a database host and never
-      counted) and an empty slot with "Add your first host".
-      overview.js re-renders the units every 60s from <template id="rack-unit-template">.
-    {% endcomment %}
-    <section class="overview-hosts" id="overview-hosts" aria-labelledby="hosts-title">
-      {% comment %}
-        Screen readers only (the rack is the page's main content and needs no visible title),
-        out of the layout (position: absolute), so the chassis (Legacy) or the chips (Glass)
-        is the column's first box. The count is Glass's "All N" chip, read here too.
-      {% endcomment %}
-      <h2 class="visually-hidden overview-hosts__title" id="hosts-title">Hosts{% if hosts %}<span class="section-count g-only" id="hosts-count"> {{ hosts|length }}</span>{% endif %}</h2>
-      {% comment %}
-        Glass only: the status counts as filter chips (they replace Legacy's tiles). "All" is
-        pressed by default; overview.js applies a filter chosen earlier in this tab
-        (sessionStorage) and hides the other units. A chip with 0 hosts is aria-disabled
-        (still focusable and read, so its count is never lost). The counts roll (Number Flow,
-        glass.js: .g-flow). #host-filter-status announces the result of a click.
-      {% endcomment %}
-      {% if hosts %}
-      <div class="g-hosts-bar g-only">
-      <div class="g-chips" id="host-filter" role="group" aria-label="Filter hosts by status">
-        <button type="button" class="g-chip" data-filter="all" aria-pressed="true">All <span class="g-chip__count"><span class="g-flow" id="chip-all">{{ hosts|length }}</span></span></button>
-        <button type="button" class="g-chip" data-filter="red" aria-pressed="false"{% if not status_counts.red %} aria-disabled="true"{% endif %}>Needs you <span class="g-chip__count"><span class="g-flow" id="chip-red">{{ status_counts.red }}</span></span></button>
-        <button type="button" class="g-chip" data-filter="yellow" aria-pressed="false"{% if not status_counts.yellow %} aria-disabled="true"{% endif %}>Heads up <span class="g-chip__count"><span class="g-flow" id="chip-yellow">{{ status_counts.yellow }}</span></span></button>
-        <button type="button" class="g-chip" data-filter="green" aria-pressed="false"{% if not status_counts.green %} aria-disabled="true"{% endif %}>All good <span class="g-chip__count"><span class="g-flow" id="chip-green">{{ status_counts.green }}</span></span></button>
-        <button type="button" class="g-chip" data-filter="offline" aria-pressed="false"{% if not status_counts.offline %} aria-disabled="true"{% endif %}>Offline <span class="g-chip__count"><span class="g-flow" id="chip-offline">{{ status_counts.offline }}</span></span></button>
-      </div>
-      <a class="btn btn--primary g-add-host" href="{% url 'host-add' %}">+ Add host</a>
-      </div>
-      <p class="visually-hidden g-only" id="host-filter-status" role="status" aria-live="polite"></p>
-      {% endif %}
-      <div class="rack-chassis surface" id="hosts-rack-chassis">
-        <span class="rack-ear" aria-hidden="true"><span class="rack-screw"></span><span class="rack-screw"></span></span>
-        <ul class="rack well" id="rack" aria-labelledby="hosts-title">
-          {% for host in hosts %}
-            {% include "components/rack_unit.html" with host=host %}
-          {% empty %}
-            {% include "components/rack_unit.html" with example=True %}
-            <li class="rack__slot rack__slot--empty well">
-              <a class="btn btn--primary" href="{% url 'host-add' %}">Add your first host</a>
-            </li>
-          {% endfor %}
-        </ul>
-        <span class="rack-ear" aria-hidden="true"><span class="rack-screw"></span><span class="rack-screw"></span></span>
-      </div>
-      <template id="rack-unit-template">{% include "components/rack_unit.html" with blank=True %}</template>
-      {# Legacy: clicking a unit's link opens this preview (host-preview.js); without JS the unit is a plain link. #}
-      {% include "components/host_preview.html" %}
-
-      {% comment %}
-        Glass's "While you were away" (Legacy has its own box, right of the rack, below):
-        from 1200px right of the Hosts rack, as tall as it (at least 240px), its list
-        scrolling inside; below 1200px under the rack, the newest 3. Not rendered without
-        activity, and then the rack takes the full width.
-      {% endcomment %}
-      {% if activity %}{% include "hosts/_away_glass.html" %}{% endif %}
-
-      {% comment %}
-        Clusters: their own rack under the hosts, same chassis, one unit per cluster
-        (components/cluster_unit.html), only when the user has one. Legacy: plain links to
-        the cluster page (the host preview only listens on #rack). Glass: they expand inline
-        like host units. overview.js refreshes them from overview.json's "clusters"; when the
-        first cluster appears or the last one goes, it reloads once so the server renders or
-        drops this section.
-      {% endcomment %}
-      {% if clusters %}
-        <div class="section-head overview-clusters__head" id="clusters-head">
-          <h2 class="section-title" id="clusters-title">Clusters<span class="section-count g-only" id="clusters-count"> {{ clusters|length }}</span></h2>
-          <a class="section-link legacy-only" href="/clusters/" aria-label="See all clusters">See all</a>
-        </div>
-        <div class="rack-chassis surface overview-clusters__rack" id="clusters-rack-chassis">
-          <span class="rack-ear" aria-hidden="true"><span class="rack-screw"></span><span class="rack-screw"></span></span>
-          <ul class="rack well" id="cluster-rack" aria-labelledby="clusters-title">
-            {% for cluster in clusters %}
-              {% include "components/cluster_unit.html" with cluster=cluster %}
+      <section class="surface ov-box" id="hosts" aria-labelledby="hosts-title">
+        <h2 class="visually-hidden" id="hosts-title">Hosts</h2>
+        <table class="ctable ctable--hosts">
+          <thead><tr>
+            <th scope="col">Host</th><th scope="col">Status</th>
+            <th scope="col" class="r col-wide">CPU · 24h</th><th scope="col" class="r col-wide">Memory</th>
+            <th scope="col" class="r">Disk</th><th scope="col" class="r col-wide col-mid">Updates</th>
+            <th scope="col" class="r col-wide col-mid">Containers</th><th scope="col" class="r col-wide">Seen</th>
+            <th scope="col"><span class="visually-hidden">More</span></th>
+          </tr></thead>
+          <tbody id="rack">
+            {% for host in hosts %}
+              {% include "components/host_row.html" with host=host %}
+            {% empty %}
+              <tr class="ov-welcome">
+                <th scope="row" class="hrow__name"><a href="{% url 'host-example' %}">Welcome to CronRack!</a></th>
+                <td colspan="8"><span class="dim">This is an example host. Add your own and it disappears.</span> <a class="btn btn--primary btn--sm" href="{% url 'host-add' %}">Add your first host</a></td>
+              </tr>
             {% endfor %}
-          </ul>
-          <span class="rack-ear" aria-hidden="true"><span class="rack-screw"></span><span class="rack-screw"></span></span>
-          <a class="section-link g-see-all g-only" href="/clusters/" aria-label="See all clusters">See all →</a>
-        </div>
-        <template id="cluster-unit-template">{% include "components/cluster_unit.html" with blank=True %}</template>
-      {% endif %}
-    </section>
+          </tbody>
+          <tbody id="cluster-rack" aria-label="Clusters">
+            {# Screen readers: the rows below are clusters, under their own heading, not hosts. #}
+            {% if clusters %}<tr class="crow-head"><th scope="colgroup" colspan="9" class="visually-hidden">Clusters</th></tr>{% endif %}
+            {% for cluster in clusters %}{% include "components/cluster_row.html" with cluster=cluster %}{% endfor %}
+          </tbody>
+        </table>
+        {% if clusters %}<div class="ov-foot"><a class="section-link" href="{% url 'clusters' %}">See all clusters →</a></div>{% endif %}
+      </section>
+      <template id="host-row-template">{% include "components/host_row.html" with blank=True %}</template>
+      <template id="cluster-row-template">{% include "components/cluster_row.html" with blank=True %}</template>
+      <p class="visually-hidden" id="host-announce" role="status" aria-live="polite"></p>
+    </div>
 
-    {# Legacy's "While you were away": the newest 3 (Glass shows its own box above, .g-duo). #}
-    {% if activity %}{% include "hosts/_away_legacy.html" %}{% endif %}
+    <aside class="ov-rail" aria-label="Summary and activity">
+      <section class="surface" aria-labelledby="totals-title">
+        <h2 class="visually-hidden" id="totals-title">Totals</h2>
+        <dl class="totals">
+          <div><dt>Pending updates</dt><dd><span id="total-updates">{{ totals.updates }}</span><span class="totals__sub is-red" id="total-security"{% if not totals.security %} hidden{% endif %}>{{ totals.security }} security</span></dd></div>
+          <div><dt>Containers running</dt><dd id="total-containers">{{ totals.containers_running }}</dd></div>
+        </dl>
+      </section>
+      <section class="surface ov-box" id="away" aria-labelledby="away-title">
+        <h2 class="visually-hidden" id="away-title">While you were away</h2>
+        <ol class="activity" id="away-list">{% for entry in activity %}{% include "components/activity_row.html" with entry=entry %}{% endfor %}</ol>
+        <p class="muted ov-empty" id="away-empty"{% if activity %} hidden{% endif %}>Nothing happened yet.</p>
+        <div class="ov-foot"><a class="section-link" href="/activity/">All activity →</a></div>
+      </section>
+      <template id="activity-row-template">{% include "components/activity_row.html" with blank=True %}</template>
+    </aside>
   </div>
-  <template id="away-template">{% include "hosts/_away_legacy.html" with blank=True %}</template>
 {% endblock %}

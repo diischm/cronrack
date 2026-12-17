@@ -381,13 +381,10 @@ def test_csp_allows_manifest_and_worker_from_self_only(client: Client, alice, pa
 
 def test_safe_area_insets_pad_the_bars_and_the_page():
     pages = (STATIC / "css" / "pages.css").read_text()
-    glass = (STATIC / "css" / "glass.css").read_text()
     for side in ("top", "left", "right"):
         assert f"env(safe-area-inset-{side}" in pages, side
-        assert f"env(safe-area-inset-{side}" in glass, side
     assert "env(safe-area-inset-bottom" in pages  # the bottom nav
-    for css in (pages, glass):
-        assert "display-mode: standalone" not in css  # same look installed or in a tab
+    assert "display-mode: standalone" not in pages  # same look installed or in a tab
 
 
 # --- Service worker: behaviour, run in Node ---------------------------------------------

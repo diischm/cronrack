@@ -15,8 +15,8 @@
 // messages.js puts the text in with textContent only. Error text is shown exactly as the
 // backend sent it. Nothing is logged. Loaded with defer.
 //
-// One delegated submit listener, so forms that overview.js builds on a refresh (the Glass
-// units' "Check now") work the same as the server-rendered ones.
+// One delegated submit listener, so forms that overview.js builds on a refresh (the peek
+// rows' "Check now") work the same as the server-rendered ones.
 //
 // "Check now" on the overview: once the new report is in, the overview refreshes in place
 // (overview.js) instead of reloading; elsewhere (the host page) the page reloads.
@@ -25,9 +25,9 @@
 // latest report time (status.json, the same as "Check now"), then polls them for up to 15 s,
 // at most 4 requests at a time. Offline hosts aren't asked and count as "not reported". Then
 // it waits for the overview refresh to finish. Its progress goes out as "cronrack:progress"
-// events (phases start { total }, done { reported, total }, error; counts only), which the
-// Glass theme's Dynamic Island shows (glass.js): "All 5 hosts reported" / "4 of 5 hosts
-// reported". The key stays disabled for the whole round.
+// events (phases start { total }, done { reported, total }, error; counts only), and the
+// result as a toast: "All 5 hosts reported" / "4 of 5 hosts reported". The key stays
+// disabled for the whole round.
 (function () {
   "use strict";
   const LOADER_DELAY_MS = 300; // fast answers never flash the loader
@@ -198,8 +198,8 @@
     ui.say("No answer from the agent yet.", true);
   }
 
-  // Progress of "Check all now" for anyone who wants to show it (glass.js: the Dynamic
-  // Island). Only counts, never text from the server.
+  // Progress of "Check all now" for anyone who wants to show it. Only counts, never text
+  // from the server.
   function progress(phase, detail) {
     document.dispatchEvent(
       new CustomEvent("cronrack:progress", { detail: Object.assign({ action: "check-all", phase }, detail) })
@@ -216,13 +216,11 @@
         urls.add(url);
       }
     });
-    const offline = document.querySelectorAll("#rack .g-unit-more__check-off").length;
+    const offline = document.querySelectorAll("#rack .peek__check-off").length;
     return { urls: Array.from(urls), offline };
   }
 
-  // Check all now: ask every host, wait for the reports (or 15 s), refresh, then report.
-  // Legacy's overview only for now: Glass has no such key, but this and the Dynamic Island
-  // stay, for when it returns.
+  // Check all: ask every host, wait for the reports (or 15 s), refresh, then report.
   async function checkAll(form, ui) {
     const hosts = overviewHosts();
     const total = hosts.urls.length + hosts.offline;
@@ -274,6 +272,9 @@
     }
     const outcome = await refreshOverview();
     progress("done", { reported, total });
+    if (total) {
+      ui.say(reported === total ? "All " + plural(total, "host") + " reported." : reported + " of " + plural(total, "host") + " reported.", false);
+    }
     return outcome;
   }
 
@@ -286,7 +287,7 @@
     }
   }
 
-  // Focus back on the key that was used, or on the same key of the rebuilt unit; only if
+  // Focus back on the key that was used, or on the same key of the rebuilt peek; only if
   // focus was dropped meanwhile (the visitor didn't move it somewhere else).
   function restoreFocus(focused, slotSelector) {
     const active = document.activeElement;
@@ -294,9 +295,9 @@
       return;
     }
     let target = focused.isConnected ? focused : null;
-    if (!target && slotSelector && /^li\[data-(unit|card)="(host|cluster)"\]\[data-id="\d+"\]$/.test(slotSelector)) {
+    if (!target && slotSelector && /^#more-host-\d+$/.test(slotSelector)) {
       const slot = document.querySelector(slotSelector);
-      target = slot && slot.querySelector(".g-unit-more__check button[type=submit], .g-attn-more__check button[type=submit]");
+      target = slot && slot.querySelector(".peek__check button[type=submit]");
     }
     if (target) {
       target.focus({ preventScroll: true });
@@ -317,7 +318,16 @@
     }
     event.preventDefault();
     // Double-click protection; one "Check all now" round at a time, from either key.
-    const key = form.getAttribute("data-action") === "check-all" ? "check-all" : form;
+    // The overview's peek row under a host (tr.peek#more-host-<id>): rebuilt by a refresh,
+    // so its round is keyed by the row's id, not by the (replaceable) form element.
+    const slot = form.closest("tr.peek");
+    const slotSelector = slot && /^more-host-\d+$/.test(slot.id) ? "#" + slot.id : null;
+    let key = form;
+    if (form.getAttribute("data-action") === "check-all") {
+      key = "check-all";
+    } else if (slotSelector) {
+      key = slotSelector;
+    }
     if (running.has(key)) {
       return;
     }
@@ -325,12 +335,6 @@
     // Disabling the focused key drops keyboard focus to <body>, and on the overview a refresh
     // may rebuild the unit the form was in: remember where focus was, to put it back.
     const focused = form.contains(document.activeElement) ? document.activeElement : null;
-    // A rack unit (data-unit) or a Glass attention card (data-card): same host, two places.
-    const slot = form.closest("li[data-unit][data-id], li[data-card][data-id]");
-    const attr = slot && slot.hasAttribute("data-card") ? "data-card" : "data-unit";
-    const slotSelector = slot
-      ? "li[" + attr + '="' + slot.getAttribute(attr) + '"][data-id="' + slot.getAttribute("data-id") + '"]'
-      : null;
     const ui = controls(form);
     ui.busy(true);
     let outcome;
@@ -343,6 +347,13 @@
     if (outcome !== "reloading") {
       ui.busy(false);
       running.delete(key);
+      if (slotSelector) {
+        // A refresh during the round rebuilt the row (overview.js keeps its key disabled).
+        const again = document.querySelector(slotSelector + " .peek__check button[type=submit]");
+        if (again) {
+          again.disabled = false;
+        }
+      }
       if (focused) {
         restoreFocus(focused, slotSelector);
       }

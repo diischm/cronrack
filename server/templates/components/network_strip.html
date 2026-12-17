@@ -1,17 +1,23 @@
-{# PLACEHOLDER — Apo owns the final version #}
-{% comment %}
-  The overview's network strip (design-ref/glass/network-minimal.html): a short status, "More
-  info" and one chain of line icons: You, any points before the router, the router, points after it, Internet. Only icon and
-  line colours change; no title, no dots, no numbers. Only rendered when some agent reports
-  network data. Both skins (Legacy: the same markup, plainer CSS).
+{# PLACEHOLDER — Apo owns the final version #}{% comment %}
+  The overview's network strip, the first panel on the page: the state in words, the chain of
+  line icons (You, any points before the router, the router, points after it, Internet), then
+  the Internet's latency over 24 h, DNS and packet loss, and "More info". Icons and lines are
+  grey; only a point that is down or slow takes the status colour, next to its word.
+  Only rendered when some agent reports network data.
     {% include "components/network_strip.html" with network=network %}
     {% include "components/network_strip.html" with blank=True %}  the copy in <template
-    id="net-strip-template">; overview.js fills it with textContent / classes only.
-  aria-label, no heading: the region is named, the strip adds nothing to the heading order.
-  Each point's accessible name says its status ("ISP box: Down"). Names come from agent.toml
-  through a validated report: plain {{ }} output.
+    id="net-strip-template">; overview.js fills it with textContent / setAttribute only.
+  Names come from agent.toml through a validated report: plain {{ }} output. The trend's
+  points are numbers built by network.presenters._trend.
 {% endcomment %}
-<section class="net-strip" id="net-strip" aria-label="Network">
-  <div class="net-strip__text"><span class="net-strip__status" id="net-status">{{ network.text }}</span><a class="net-strip__more" id="net-more"{% if not blank %} href="{{ network.url }}"{% endif %}>More info →</a></div>
+<section class="surface net-strip" id="net-strip" aria-labelledby="net-strip-title">
+  <h2 class="visually-hidden" id="net-strip-title">Network</h2>
+  <span class="net-strip__status{% if network.status == 'red' %} is-red{% elif network.status == 'yellow' %} is-yellow{% endif %}" id="net-status">{{ network.text }}</span>
   <ol class="net-chain" id="net-chain">{% if not blank %}{% for point in network.points %}{% if not forloop.first %}<li class="net-ln net-ln--{{ point.line }}" aria-hidden="true"></li>{% endif %}{% include "components/network_point.html" with point=point %}{% endfor %}{% endif %}</ol>
+  <div class="net-figs">
+    <div class="net-fig"><span class="net-fig__label">Latency · 24h</span><svg class="net-trend" id="net-trend" viewBox="0 0 {{ network.trend.w|default:96 }} {{ network.trend.h|default:24 }}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline class="net-trend__line" id="net-trend-line" points="{{ network.trend.line }}"></polyline></svg><span class="num" id="net-latency">{{ network.latency }}</span></div>
+    <div class="net-fig net-fig--wide"><span class="net-fig__label">DNS</span><span class="num" id="net-dns">{{ network.dns }}</span></div>
+    <div class="net-fig net-fig--wide"><span class="net-fig__label">Loss</span><span class="num" id="net-loss">{{ network.loss }}</span></div>
+  </div>
+  <a class="net-strip__more" id="net-more"{% if not blank %} href="{{ network.url }}"{% endif %}>More info →</a>
 </section>

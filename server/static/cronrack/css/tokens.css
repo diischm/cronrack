@@ -1,30 +1,25 @@
-/* PLACEHOLDER — Apo owns the final version.
-   Based on FRONTEND-HANDOFF.md section 4.1 (source of truth). Values that differ from the
-   handoff are marked "Design system PR" with the reason. */
+/* Console: CronRack's one skin. Tokens for light (default) and dark.
 
-/* --- Fonts (self-hosted, no third-party requests) ---------------------------------------
-   Variable fonts: one file covers every weight in its range. unicode-range lets the browser
-   download latin-ext only when a page actually uses one of those characters.
-   URLs are relative to this file, so they work under /static/ and after collectstatic.
-   Licences: fonts/OFL-Manrope.txt, fonts/OFL-JetBrainsMono.txt. */
+   Dense and calm: neutral greys, 1px lines, 4px radii, one interface font (Inter) with
+   tabular figures, JetBrains Mono for code only. Colour has one job, status:
+   red (Needs you), yellow (Heads up), and a value once it is past the limit the user set.
+   OK is grey, never green. Orange (--brand) is the logo bars and the focus ring, nothing else.
+   No shadows, glows, gradients or dots.
+
+   Contrast (WCAG 2.1 AA): --text, --text-muted and --text-faint are >= 4.5:1 on --bg, --panel
+   and --panel-2 in both themes; --red / --yellow are >= 4.5:1 as text on the same grounds;
+   --focus >= 3:1 against every ground.
+
+   The older token names (--ground, --surface-hi, --well, --text-muted …) stay as aliases, so
+   notifications.css, install.css, offline.css and phone-app.css keep working unchanged. */
+
+/* --- Fonts (self-hosted, no third-party requests; licences in fonts/OFL-*.txt) ----------- */
 @font-face {
-  font-family: "Manrope";
+  font-family: "Inter";
   font-style: normal;
-  font-weight: 200 800;
+  font-weight: 100 900;
   font-display: swap;
-  src: url("../fonts/manrope-latin-ext-wght.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
-    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
-    U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Manrope";
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("../fonts/manrope-latin-wght.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
-    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  src: url("../fonts/InterVariable.woff2") format("woff2");
 }
 @font-face {
   font-family: "JetBrains Mono";
@@ -36,138 +31,97 @@
     U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* Light theme. [data-theme="light"] is listed too, so a light block can sit inside a dark
-   page (the styleguide shows both themes side by side). */
+/* --- Light ------------------------------------------------------------------------------- */
 :root, [data-theme="light"] {
   color-scheme: light;
-  --ground: #E4E4E8;
-  --surface-hi: #EEEEF1;  --surface-lo: #DADADF;
-  --well: #DADADF;        --well-pressed: #DCDCE0;
-  --text: #1E1B2E;        --text-muted: #4B4662;
-  /* Design system PR: --accent-text #B8460F -> #A33D0C. It's link/nav text and needs 4.5:1
-     (was 4.22:1 on ground). Same hue. --accent stays the brand orange (logo bars, loader). */
-  --accent: #D9541E;      --accent-text: #A33D0C;
-  /* Focus ring colour, used only by the global :focus-visible outline. A touch darker than
-     --accent because the ring needs 3:1 against ground AND wells (#D9541E is 2.88:1 on a well). */
-  --focus: #CF4F1C;
-  /* Design system PR: --accent-hi #F08551 -> #E66E3A. The primary key's white label sits on
-     this end of the gradient and needs 3:1 as large text (was 2.57:1, now 3.16:1). Same hue;
-     --accent-mid (3.55:1) and --accent-lo (4.44:1) already passed. */
-  --accent-hi: #E66E3A;   --accent-mid: #E0612C;   --accent-lo: #CC501F;  --accent-pressed: #D3591F;
-  --on-accent: #FFFFFF;
-  --code-bg: #1E1B2E;     --code-text: #FCE3D4;
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --panel-2: #f9fafb;      /* table heads, the peek under a host row */
+  --hover: #f0f1f4;
+  --line: #e2e4e9;
+  --line-2: #d3d6dc;       /* keys, dividers */
+  --line-input: #7d828d;   /* input, checkbox and switch edges: >= 3:1 (WCAG 1.4.11) */
+  --text: #15171c;
+  --text-muted: #4d525c;
+  --text-faint: #5c6170;
+  --red: #b8261b;
+  --yellow: #8a5d00;
+  --spark: #8a8f99;        /* sparklines, meter fills: neutral */
+  --brand: #e4581c;
+  --focus: #c94a14;
+  --key: #15171c;          /* the primary key: ink, not orange */
+  --on-key: #ffffff;
+  --code-bg: #15171c;
+  --code-text: #e7e8eb;
+  --backdrop: rgba(21, 23, 28, 0.42);
 
-  /* status (always paired with a label) */
-  --red: #B3261E;    --red-chip-text: #8C1D18;
-  --amber: #E0A100;  --amber-chip-bg: #FFF1CC;  --amber-chip-text: #6B4A00;
-  --green: #2E7D4F;  --green-chip-text: #1F5A38;
-  /* Status icons (components/status_icon.html): the shape says the status, the colour
-     backs it up. Each is >= 3:1 on ground, both surface ends and wells (contrast.py). */
-  --status-good: #2E7D4F;  --status-warn: #946200;  --status-bad: #B3261E;  --status-muted: #4B4662;
+  --radius: 4px;
+  --radius-lg: 6px;
 
-  /* depth */
-  --shadow-dark: rgba(150,150,166,.42);
-  --shadow-light: rgba(255,255,255,.9);
-  --rim-light: rgba(255,255,255,.85);
-  --rim-dark: rgba(150,150,166,.28);
-  --lip: rgba(110,110,128,.38);
-  --lip-side: rgba(110,110,128,.22);
-  --catch: rgba(255,255,255,.95);
-  /* Light catch on the bottom rim INSIDE a well or pressed key. Was a fixed
-     rgba(255,255,255,.55) in components, which drew a bright line in dark mode. */
-  --catch-in: rgba(255,255,255,.55);
-  --lamp-bezel: #5F5F69; --lamp-bezel-hi: #A9A9B3; --lamp-recess: #D6D6DB;
-  /* Rack (overview): the slot cut into each screw head on the rack ears. */
-  --screw-slot: rgba(90,90,106,.7);
-
-  /* Primary (orange) key depth: the same in both themes, it sits on its own orange face. */
-  --primary-rim-light: rgba(255,255,255,.45);
-  --primary-rim-dark: rgba(110,35,5,.25);
-  --primary-lip: rgba(80,22,0,.45);
-  --primary-lip-side: rgba(80,22,0,.28);
-  --primary-catch-in: rgba(255,255,255,.25);
-
-  /* Pilot lamps: glass lens (same in both themes), shading and glow (stronger in dark). */
-  --lamp-red-lens: radial-gradient(circle at 36% 30%, #FFE3D6 0%, #FF7A55 18%, #D8341F 48%, #8E1A10 78%, #4A0A05 100%);
-  --lamp-amber-lens: radial-gradient(circle at 36% 30%, #FFF6D8 0%, #FFD25A 18%, #F0A000 48%, #A86800 78%, #553300 100%);
-  --lamp-green-lens: radial-gradient(circle at 36% 30%, #E4FFE0 0%, #7FE38E 18%, #34A856 48%, #1C6436 78%, #0A2E18 100%);
-  /* Switched off (host offline): dark smoky glass. A small specular dot on top keeps it
-     reading as glass; it has no glow. */
-  --lamp-off-lens: radial-gradient(circle at 34% 28%, rgba(255,255,255,.8) 0, rgba(255,255,255,.8) 1px, rgba(255,255,255,0) 2.2px),
-                   radial-gradient(circle at 36% 30%, #9A9AA4 0%, #55555E 25%, #2E2E35 65%, #18181C 100%);
-  --lamp-shade: rgba(0,0,0,.45);
-  --lamp-spec: rgba(255,255,255,.55);
-  --lamp-glow-size: 10px;
-  --lamp-red-glow: rgba(255,90,50,.45);
-  --lamp-amber-glow: rgba(255,175,30,.45);
-  --lamp-green-glow: rgba(80,210,110,.38);
-
-  /* Code well depth */
-  --code-shade: rgba(0,0,0,.55);
-  --code-rim: rgba(255,255,255,.08);
-
-  /* From design-ref/cronrack-dashboard-desktop.html: secondary text and disk-meter fills.
-     Design system PR: --text-faint #6A6580 -> #5E5973 (was 3.98:1 on surfaces, now >= 4.78:1). */
-  --text-faint: #5E5973;
-  --meter-fill: #A3A0B3; --meter-amber: #E0A100; --meter-red: #D8341F;
-  /* Raised meter fill (host detail disks): light top, shade at the bottom, a bright top rim. */
-  --fill-hi: rgba(255,255,255,.38); --fill-shade: rgba(0,0,0,.14); --fill-rim: rgba(255,255,255,.45);
-  /* Dimmed page behind a modal dialog (the overview's host preview). */
-  --backdrop: rgba(30,27,46,.42);
-
-  --radius-card: 22px; --radius-key: 16px;
-
-  /* Spacing scale on a 4px grid. Use these for gaps and padding instead of raw px. */
+  /* Spacing on a 4px grid. */
   --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-7: 28px; --space-8: 32px;
-  /* Named spacing the 4px grid doesn't hit, taken from the mockups / design brief. */
-  --gap-icon: 10px;        /* 16–20px icon to its label (nav, keys, issue rows, headers) */
-  --gap-lamp: 14px;        /* lamp box to its label: the bezel draws 5.5px outside the 14px box */
-  --pad-card: var(--space-5);  /* card inner padding, phone (desktop: --pad-card-desk) */
-  --pad-card-desk: 22px;       /* desktop mockup card padding */
-  /* Desktop page width (>= 900px, pages.css): the top bar and the content share ONE container,
-     at most --page-max wide plus --page-pad on each side (48px from 1400px, pages.css). */
+  --gap-icon: 8px;
+  --pad-card: var(--space-4);
+  --pad-card-desk: var(--space-4);
   --page-max: 1600px;
-  --page-pad: var(--space-8);
-  --ease: 160ms ease;
-  --font-ui: "Manrope", system-ui, sans-serif;
+  --page-pad: var(--space-5);
+  --bar-h: 48px;
+  --ease: 120ms ease;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Aliases for the older names. */
+  --ground: var(--bg);
+  --surface-hi: var(--panel);
+  --surface-lo: var(--panel-2);
+  --well: var(--panel-2);
+  --well-pressed: var(--hover);
+  --accent: var(--key);   /* chosen / on: ink. Orange is the logo and the focus ring only. */
+  --accent-text: var(--text);
+  --on-accent: var(--on-key);
+  --amber: var(--yellow);
+  --green: var(--text-faint);
+  --red-chip-text: var(--red);
+  --amber-chip-text: var(--yellow);
+  --amber-chip-bg: var(--panel-2);
+  --green-chip-text: var(--text-muted);
+  --status-good: var(--text-faint);
+  --status-warn: var(--yellow);
+  --status-bad: var(--red);
+  --status-muted: var(--text-faint);
+  --meter-fill: var(--spark);
+  --meter-amber: var(--yellow);
+  --meter-red: var(--red);
+  --rim-light: transparent;
+  --rim-dark: var(--line);
+  --lip: var(--line);
+  --lip-side: var(--line-2);
+  --radius-card: var(--radius-lg);
+  --radius-key: var(--radius);
 }
 
+/* --- Dark -------------------------------------------------------------------------------- */
 [data-theme="dark"] {
   color-scheme: dark;
-  --ground: #2A2A30;
-  --surface-hi: #34343B;  --surface-lo: #232328;
-  --well: #222227;        --well-pressed: #222227;
-  --text: #ECEBF0;        --text-muted: #A9A7B6;
-  /* Focus ring = the brand orange in dark: 3.08:1 or more on every dark surface. */
-  --focus: #D9541E;
-  --accent-text: #FF8C55;
-  --code-bg: #17171B;
-  --red-chip-text: #FFB3A6;
-  --amber-chip-bg: #47380F; --amber-chip-text: #FFD97A;
-  --green-chip-text: #9BE3B4;
-  --status-good: #4CBF7A;  --status-warn: #E0A100;  --status-bad: #FF7A66;  --status-muted: #A9A7B6;
-  --shadow-dark: rgba(0,0,0,.55);
-  --shadow-light: rgba(255,255,255,.045);
-  --rim-light: rgba(255,255,255,.07);
-  --rim-dark: rgba(0,0,0,.45);
-  --lip: rgba(0,0,0,.65);
-  --lip-side: rgba(0,0,0,.45);
-  --catch: rgba(255,255,255,.06);
-  --catch-in: rgba(255,255,255,.05);
-  --lamp-bezel: #0E0E11; --lamp-bezel-hi: #4A4A52; --lamp-recess: #222227;
-  --screw-slot: rgba(0,0,0,.75);
-  /* Dark mockup: lamps glow a little wider and stronger on graphite. */
-  --lamp-glow-size: 12px;
-  --lamp-red-glow: rgba(255,90,50,.55);
-  --lamp-amber-glow: rgba(255,175,30,.55);
-  --lamp-green-glow: rgba(80,210,110,.48);
-  --code-shade: rgba(0,0,0,.7);
-  --code-rim: rgba(255,255,255,.03);
-  /* Design system PR: #8D8A9C -> #A09DB0 (was 3.67:1 on the raised surface, now >= 4.67:1). */
-  --text-faint: #A09DB0;
-  --meter-fill: #6F6C80;
-  --fill-hi: rgba(255,255,255,.2); --fill-shade: rgba(0,0,0,.3); --fill-rim: rgba(255,255,255,.18);
-  --backdrop: rgba(0,0,0,.6);
+  --bg: #0c0d10;
+  --panel: #131519;
+  --panel-2: #181a1f;
+  --hover: #1c1f25;
+  --line: #23262d;
+  --line-2: #2f333b;
+  --line-input: #666b76;
+  --text: #e7e8eb;
+  --text-muted: #a4a8b2;
+  --text-faint: #8b8f99;
+  --red: #ff6b5e;
+  --yellow: #e8b13c;
+  --spark: #7d828d;
+  --brand: #f26b2e;
+  --focus: #f26b2e;
+  --key: #e7e8eb;
+  --on-key: #0c0d10;
+  --code-bg: #0a0b0d;
+  --code-text: #e7e8eb;
+  --backdrop: rgba(0, 0, 0, 0.6);
 }

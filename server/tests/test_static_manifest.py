@@ -55,39 +55,26 @@ def test_font_urls_in_css_point_at_hashed_fonts(collected):
     # The @font-face rules live in tokens.css.
     root, paths = collected
     css = (root / paths["cronrack/css/tokens.css"]).read_text()
-    for font in (
-        "manrope-latin-wght.woff2",
-        "manrope-latin-ext-wght.woff2",
-        "jetbrains-mono-latin-wght.woff2",
-    ):
+    for font in ("InterVariable.woff2", "jetbrains-mono-latin-wght.woff2"):
         hashed_font = paths[f"cronrack/fonts/{font}"]
         assert HASHED.search(hashed_font)
         assert f'url("../fonts/{Path(hashed_font).name}")' in css
         assert f'url("../fonts/{font}")' not in css
 
 
-GLASS_FILES = (
-    "cronrack/css/glass.css",
-    "cronrack/js/glass.js",
-    "cronrack/js/glass-tabs.js",
-    "cronrack/js/power-slide.js",
+UI_FILES = (
+    "cronrack/css/tokens.css",
+    "cronrack/js/overview.js",
+    "cronrack/js/tabs.js",
     "cronrack/fonts/InterVariable.woff2",
 )
 
 
-def test_glass_files_get_hashed_names(collected):
+def test_ui_files_get_hashed_names(collected):
     root, paths = collected
-    for name in GLASS_FILES:
+    for name in UI_FILES:
         assert HASHED.search(paths[name]), name
         assert (root / paths[name]).is_file(), name
-
-
-def test_inter_url_in_glass_css_points_at_the_hashed_font(collected):
-    root, paths = collected
-    css = (root / paths["cronrack/css/glass.css"]).read_text()
-    hashed_font = paths["cronrack/fonts/InterVariable.woff2"]
-    assert f'url("../fonts/{Path(hashed_font).name}")' in css
-    assert 'url("../fonts/InterVariable.woff2")' not in css
 
 
 def test_static_tag_uses_hashed_names(manifest_storage):
@@ -104,9 +91,7 @@ def test_rendered_page_links_hashed_files(manifest_storage, client, alice):
         "cronrack/css/tokens.css",
         "cronrack/css/components.css",
         "cronrack/css/pages.css",
-        "cronrack/css/glass.css",
         "cronrack/js/theme-init.js",
-        "cronrack/js/glass.js",
         "cronrack/favicon.svg",
     ):
         assert f'"/static/{manifest_storage[name]}"' in html, name

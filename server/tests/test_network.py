@@ -444,12 +444,14 @@ def test_a_problem_changes_the_network_not_the_host(
     assert event.owner_id == alice.pk
 
 
-def test_no_attention_card_or_host_issue_for_network_problems(alice, alice_client, host):
+def test_network_problem_counts_once_and_is_no_host_issue(alice, alice_client, host):
     send(host, [net(), net(internet=0), net(internet=0), net(internet=0)])
     ingest = make_report(network=net(internet=0))
     Host.objects.filter(pk=host.pk).update(latest_report=ingest)
     data = overview_context(alice, timezone.now())
-    assert data["attention_count"] == 0
+    # Dimi, Dec 17 2026: an outage counts in the headline and is a problems row of its own.
+    assert data["attention_count"] == 1
+    assert [p["kind"] for p in data["problems"]] == ["network"]
     assert data["hosts"][0]["issues"] == []
     assert data["network"]["text"] == "Internet down"
 
@@ -791,18 +793,24 @@ def test_the_strip_is_the_first_thing_on_the_overview(alice_client, alice, host)
     send(host, [net()])
     html = shown_html(alice_client)
     main = html[html.index("<main") :]
-    assert main.index('id="net-strip"') < main.index('class="page-head overview-head legacy-only"')
+    assert main.index('id="net-strip"') < main.index('id="problems"')
     assert main.index('id="net-strip"') < main.index('id="rack"')
-    strip = main[main.index('<section class="net-strip"') : main.index("</section>")]
-    assert 'aria-label="Network"' in strip
+    strip = main[main.index('<section class="surface net-strip"') :]
+    strip = strip[: strip.index("</section>")]
+    assert 'aria-labelledby="net-strip-title"' in strip
+    assert '<h2 class="visually-hidden" id="net-strip-title">Network</h2>' in strip
     assert '<span class="net-strip__status" id="net-status">Network OK</span>' in strip
     assert '<a class="net-strip__more" id="net-more" href="/network/">More info →</a>' in strip
-    # Accessible names with the status; no numbers, no title, no dots in the strip.
+    # Accessible names with the status; no numbers in the chain (the figures sit after it,
+    # as in mock A), no title, no dots in the strip.
     for name in ("You", "Router", "ISP box", "Internet"):
         assert f'<span class="net-pt__label">{name}</span>' in strip
     assert '<span class="visually-hidden net-pt__word">: Working</span>' in strip
-    assert not re.search(r"\d+ ?ms|%", strip)
-    assert "<h2" not in strip and "lamp" not in strip
+    chain = strip[strip.index('<ol class="net-chain"') : strip.index("</ol>")]
+    assert not re.search(r"\d+ ?ms|%", chain)
+    assert '<span class="num" id="net-latency">18 ms</span>' in strip
+    assert '<span class="num" id="net-loss">0%</span>' in strip
+    assert strip.count("<h2") == 1 and "lamp" not in strip  # the hidden heading only
 
 
 def test_overview_json_has_the_summary_for_the_refresh(alice_client, alice, host):
