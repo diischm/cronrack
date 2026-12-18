@@ -108,6 +108,13 @@ before 1.0.0, any release may change things that worked before, and the notes sa
 
 ### Changed
 
+- **Discord alerts are boxes.** Each alert is a Discord embed: a coloured bar (red, yellow,
+  green when resolved, grey for info), the host, cluster or network as the title, and every
+  change inside. The first line of the message stays plain text, so phone notifications still
+  show what happened. Butter the Cat sits in the box, and his face is about that one
+  message: happy when it resolved, sad for a warning, alarmed for something red or offline.
+  His picture is attached to the message, so a server on a private network needs no public
+  address. The "Butter in Discord" switch (Settings > Notifications) takes him out of the box.
 - **One look: Console.** The Glass and Legacy skins are gone; there is one flat, dense skin
   with Light, Dark and System themes (Settings > Appearance). Glass users get System. The
   overview is now, top to bottom: the answer ("2 things need you" / "All good") with Butter,

@@ -1,10 +1,11 @@
-"""Butter the Cat (hosts.butter): one mood rule for the overview and for Discord.
+"""Butter the Cat (hosts.butter): the overview's mood rule, and Butter in Discord.
 
 Guards: the rule at every threshold; fail closed (unknown or broken -> on_call, never
-asleep); only the owner's own data counts (page, JSON and Discord); the Discord picture is
-an attachment with fixed names, keeps the no-mentions rule, keeps the SSRF check, and falls
+asleep); only the owner's own data counts (page and JSON); the Discord picture is an
+attachment with fixed names, keeps the no-mentions rule, keeps the SSRF check, and falls
 back to the plain message; the Settings switch turns him off; the overview shows him calm
 (no glow, no motion, no live region) and overview.js only uses the listed moods.
+In Discord his face follows each message, not the overview: see test_discord_embed.py.
 """
 
 import json
@@ -22,8 +23,7 @@ from alerts import discord
 from alerts.discord import send_discord
 from clusters.models import Cluster
 from hosts import butter
-from hosts.butter import ALARMED, ASLEEP, AWAKE, ON_CALL
-from hosts.models import Host
+from hosts.butter import ALARMED, ASLEEP, AWAKE, HAPPY, ON_CALL, PER_MESSAGE
 from notifications import dispatch
 from notifications.summary import send_daily_summaries
 from prefs.models import Prefs
@@ -201,8 +201,6 @@ def test_another_users_problems_never_change_my_butter(alice_client: Client, ali
     make_host(bob, "b2", "red", make_report(failed_units=["y.service"]))
     assert alice_client.get("/api/v1/overview.json").json()["butter"]["mood"] == ASLEEP
     assert 'data-mood="asleep"' in butter_img(alice_client.get("/").content.decode())
-    assert butter.owner_mood(alice.pk, timezone.now()) == ASLEEP
-    assert butter.owner_mood(bob.pk, timezone.now()) == ALARMED
 
 
 def test_the_overview_json_needs_a_login(client: Client):
@@ -393,22 +391,25 @@ def push(host, now, report, capture):
         save_report(host, report, now=now)
 
 
-def test_alerts_carry_the_owners_mood_at_send_time(
+def test_alerts_carry_a_face_for_that_message(
     alice, bob, prefs, sends, django_capture_on_commit_callbacks
 ):
-    # Bob's trouble must never reach Alice's cat.
+    # Other hosts (and Bob's) never change the face: it is about this message only.
     make_host(bob, "b1", "red", make_report(failed_units=["x.service"]))
     make_host(bob, "b2", "red", make_report(failed_units=["y.service"]))
     host = make_host(alice, "nas", "green", make_report())
     now = timezone.now()
     push(host, now, make_report(failed_units=["x.service"]), django_capture_on_commit_callbacks)
-    assert sends[-1][1] == ON_CALL
+    text, mood = sends[-1]
+    assert mood == PER_MESSAGE
+    assert butter.message_mood(text.tone) == ALARMED  # a failed unit is red
     for minute in (1, 2, 3):  # the flap guard needs 2 clean reports to resolve
         push(
             host, now + timedelta(minutes=minute), make_report(), django_capture_on_commit_callbacks
         )
-    assert "resolved" in sends[-1][0].lower() or "✅" in sends[-1][0]
-    assert sends[-1][1] == ASLEEP
+    text, mood = sends[-1]
+    assert "resolved" in text.lower()
+    assert mood == PER_MESSAGE and butter.message_mood(text.tone) == HAPPY
 
 
 def test_switched_off_messages_go_out_without_butter(
@@ -429,7 +430,7 @@ def test_for_message_needs_prefs_with_butter_on(alice):
     assert butter.for_message(None, timezone.now()) is None
     off = Prefs(owner=alice, butter_in_discord=False)
     assert butter.for_message(off, timezone.now()) is None
-    assert butter.for_message(Prefs(owner=alice), timezone.now()) == AWAKE
+    assert butter.for_message(Prefs(owner=alice), timezone.now()) == PER_MESSAGE
 
 
 def test_for_message_never_raises(alice):
@@ -438,21 +439,16 @@ def test_for_message_never_raises(alice):
         def butter_in_discord(self):
             raise RuntimeError("db gone")
 
-    assert butter.for_message(BrokenPrefs(), timezone.now()) == ON_CALL
+    assert butter.for_message(BrokenPrefs(), timezone.now()) == PER_MESSAGE
 
 
-def test_a_broken_butter_never_loses_an_alert(
-    alice, prefs, sends, monkeypatch, django_capture_on_commit_callbacks
-):
-    monkeypatch.setattr(butter, "owner_mood", mock.Mock(side_effect=RuntimeError("boom")))
-    host = make_host(alice, "nas", "green", make_report())
-    push(
-        host,
-        timezone.now(),
-        make_report(failed_units=["x.service"]),
-        django_capture_on_commit_callbacks,
-    )
-    assert sends and sends[-1][1] == ON_CALL  # sent anyway, Butter worried
+def test_a_broken_butter_never_loses_an_alert(monkeypatch):
+    monkeypatch.setattr(butter, "message_mood", mock.Mock(side_effect=RuntimeError("boom")))
+    with mock.patch("alerts.discord._opener") as opener:
+        opener.open.return_value = fake_response()
+        assert send_discord(GOOD_URL, "nas: x.service failed", mood=PER_MESSAGE) is True
+    parts = parse_multipart(opener.open.call_args.args[0])
+    assert 'filename="butter-sad.png"' in parts["files[0]"][0]  # worried, never happy
 
 
 def test_a_failed_send_with_butter_keeps_the_outbox(
@@ -472,24 +468,6 @@ def test_a_failed_send_with_butter_keeps_the_outbox(
     assert FindingState.objects.filter(host=host).exclude(announce="").exists()
 
 
-def test_another_users_cluster_never_changes_my_butter(alice, bob):
-    Cluster.objects.create(owner=bob, uid="u-bob-1", name="bob-1")
-    Cluster.objects.create(owner=bob, uid="u-bob-2", name="bob-2")
-    Cluster.objects.create(owner=alice, uid="u-alice", name="mine")
-
-    def status(cluster, *args, **kwargs):
-        return "red" if cluster.owner_id == bob.pk else "green"
-
-    with mock.patch("clusters.presenters.effective_cluster_status", side_effect=status):
-        assert butter.owner_mood(alice.pk, timezone.now()) == ASLEEP
-        assert butter.owner_mood(bob.pk, timezone.now()) == ALARMED
-
-
-def test_owner_mood_fails_closed(alice):
-    with mock.patch("hosts.presenters.OwnerData", side_effect=RuntimeError("db gone")):
-        assert butter.owner_mood(alice.pk, timezone.now()) == ON_CALL
-
-
 def test_the_daily_summary_and_the_test_message_carry_butter(alice, prefs, monkeypatch):
     sent = []
     monkeypatch.setattr(
@@ -500,13 +478,13 @@ def test_the_daily_summary_and_the_test_message_carry_butter(alice, prefs, monke
     Prefs.objects.filter(pk=prefs.pk).update(digest_enabled=True)
     later = timezone.now().replace(hour=23, minute=59)
     assert send_daily_summaries(later) == 1
-    assert sent == [AWAKE]
+    assert sent == [PER_MESSAGE]
 
     client = Client()
     client.force_login(alice)
     with mock.patch("prefs.views.send_discord", return_value=True) as send:
         client.post("/settings/test-alert/", HTTP_ACCEPT="application/json")
-    assert send.call_args.kwargs["mood"] == AWAKE
+    assert send.call_args.kwargs["mood"] == PER_MESSAGE
 
 
 def test_quiet_hours_bundle_carries_butter(alice, prefs, sends, monkeypatch):
@@ -525,7 +503,8 @@ def test_quiet_hours_bundle_carries_butter(alice, prefs, sends, monkeypatch):
         held_since=timezone.now(),
     )
     assert dispatch.send_quiet_bundles(timezone.now()) == 1
-    assert sends[-1][1] == ON_CALL
+    assert sends[-1][1] == PER_MESSAGE
+    assert butter.message_mood(sends[-1][0].tone) == butter.SAD
 
 
 # --- 6. Settings ---------------------------------------------------------------------------------
@@ -556,13 +535,3 @@ def test_the_switch_needs_csrf(alice):
     client.force_login(alice)
     response = client.post("/settings/notifications/", {"butter_in_discord": "on"})
     assert response.status_code == 403
-
-
-def test_hosts_are_untouched_by_butter(alice):
-    # Butter only reads: working out a mood writes nothing.
-    host = make_host(alice, "nas", "red", make_report(failed_units=["x.service"]))
-    before = Host.objects.get(pk=host.pk).__dict__.copy()
-    butter.owner_mood(alice.pk, timezone.now())
-    after = Host.objects.get(pk=host.pk).__dict__.copy()
-    before.pop("_state"), after.pop("_state")
-    assert before == after
