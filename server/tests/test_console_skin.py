@@ -1,8 +1,8 @@
 """Console: the one skin. Glass and Legacy are gone; light and dark are the only choice.
 
 The rules it has to keep (project design rules, Dec 2026): no status dots, no glows, no pills
-behind labels, no visible section titles on the overview, few colours, orange only for the
-brand bars and the focus ring, status always in words. Plus everything the old skins already
+behind labels, no visible section titles on the overview, few colours, orange only for its four
+jobs (test_console_orange.py), status always in words. Plus everything the old skins already
 promised: the unchanged CSP, no inline styles, theme-init first and not deferred, and JS
 that never parses HTML strings.
 """
@@ -141,14 +141,6 @@ def test_no_big_radii_glows_or_neumorphic_shadows():
         assert "glow" not in css.lower(), name
         assert "radial-gradient" not in css, name
         assert "linear-gradient(145deg" not in css, name  # the old raised-surface recipe
-
-
-def test_orange_is_only_the_brand_and_the_focus_ring():
-    for name in SHEETS[1:]:
-        css = strip_comments((CSS / name).read_text(encoding="utf-8"))
-        for match in re.finditer(r"([^{}]*)\{[^}]*var\(--brand\)", css):
-            selector = match.group(1).strip()
-            assert "brand" in selector, f"{name}: {selector}"
 
 
 def test_no_status_dots_or_lamps_in_markup():

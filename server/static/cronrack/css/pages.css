@@ -58,7 +58,10 @@ html, body { overflow-x: hidden; }
     font-weight: 500; color: var(--text-muted); border-bottom: 2px solid transparent; }
   .bottom-nav .seg svg { display: none; }
   .bottom-nav .seg:hover { color: var(--text); }
-  .bottom-nav .seg[aria-current="page"] { color: var(--text); border-bottom-color: var(--text); }
+  /* The current item: full text colour, bold (.seg__label keeps the width), and a CronRack orange
+     underline (DESIGN.md), so colour is never the only cue. */
+  .bottom-nav .seg[aria-current="page"] { color: var(--text); font-weight: 600;
+    border-bottom-color: var(--brand); }
   .app:not(.app--bare) .app-main { max-width: calc(var(--page-max) + 2 * var(--page-pad));
     margin-inline: auto; padding: var(--space-5) var(--page-pad) var(--space-8); }
   .app-main:not(.app-main--wide):not(.app-main--detail):not(.app-main--settings) > * {
@@ -425,3 +428,10 @@ html, body { overflow-x: hidden; }
   .nav-dock, .peek-key svg { transition: none; }
 }
 [data-motion="off"] .nav-dock, [data-motion="off"] .peek-key svg { transition: none; }
+
+/* Forced colours (Windows High Contrast): the browser repaints every border in one system
+   colour, so the nav's transparent underlines would all show. Only the current item keeps one. */
+@media (min-width: 900px) and (forced-colors: active) {
+  .bottom-nav .seg { border-bottom-color: Canvas; }
+  .bottom-nav .seg[aria-current="page"] { border-bottom-color: Highlight; }
+}

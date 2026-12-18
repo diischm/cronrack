@@ -38,10 +38,10 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible, .is-focu
 .btn[disabled] { opacity: .55; cursor: not-allowed; }
 /* aria-disabled keys stay focusable (Check now on an offline host): faint text, full ring. */
 .btn[aria-disabled="true"] { color: var(--text-faint); cursor: not-allowed; background: var(--panel); }
-/* The one primary key per page: ink on light, white on dark. Never orange. */
-.btn--primary { background: var(--key); border-color: var(--key); color: var(--on-key); }
+/* The primary key is CronRack orange with ink text (tokens.css --primary). */
+.btn--primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn--primary:hover, .btn--primary.is-hover, .btn--primary:active, .btn--primary.is-pressed {
-  background: var(--key); border-color: var(--key); opacity: .88; }
+  background: var(--primary); border-color: var(--primary); opacity: .88; }
 .btn--danger { color: var(--red); }
 .btn--sm { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
 .btn--icon { width: 32px; height: 32px; min-height: 32px; padding: 0; }

@@ -122,7 +122,7 @@ before 1.0.0, any release may change things that worked before, and the notes sa
   been going on), and a hosts table (status word, CPU over 24 h, memory, disk, updates,
   containers, last seen; clusters as rows). Pending updates, running containers and "While
   you were away" sit in a side rail from 1200px. Status is a word; colour only for what needs
-  you; orange is the logo and the focus ring.
+  you; orange is the brand (see the next entry).
   - A network outage now counts in the headline and shows as a problem row.
   - Each host row opens a compact peek (issues, metrics, Check now, Open host); keyboard
     accessible, Escape closes it. The host name links to the host page.
@@ -130,6 +130,11 @@ before 1.0.0, any release may change things that worked before, and the notes sa
     chassis and lamps, the host preview dialog, the Moving background setting.
   - "Check all" ends with a toast: "All 5 hosts reported" / "4 of 5 hosts reported".
   - Manrope is no longer shipped (Inter for the UI, JetBrains Mono for code).
+- **CronRack orange in the Console.** The primary key (Add host, Sign in, Create …) is orange
+  with dark text in both themes (#f47b20, 6.6:1 light, 7.1:1 dark), and the current nav item is
+  underlined in the logo orange and bold (in Windows High Contrast only that item keeps an
+  underline; before, every item showed one). Checked boxes and switches stay ink. Status is still only red and
+  yellow, never the fill of a key; tests keep the orange measurably apart from both.
 
 - **Status is never shown by colour alone** (design review, `docs/design-handoff.md`). Glass
   attention cards and rack units always show "Needs you" or "Heads up"; OK hosts show nothing

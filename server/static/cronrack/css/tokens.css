@@ -3,12 +3,16 @@
    Dense and calm: neutral greys, 1px lines, 4px radii, one interface font (Inter) with
    tabular figures, JetBrains Mono for code only. Colour has one job, status:
    red (Needs you), yellow (Heads up), and a value once it is past the limit the user set.
-   OK is grey, never green. Orange (--brand) is the logo bars and the focus ring, nothing else.
+   OK is grey, never green. Orange has four jobs and no others: the logo bars and the current nav
+   item's underline (--brand), the focus ring (--focus) and the primary key's fill (--primary,
+   with ink text). Status is never the fill of a key, so the one orange fill can't read as one.
    No shadows, glows, gradients or dots.
 
    Contrast (WCAG 2.1 AA): --text, --text-muted and --text-faint are >= 4.5:1 on --bg, --panel
    and --panel-2 in both themes; --red / --yellow are >= 4.5:1 as text on the same grounds;
-   --focus >= 3:1 against every ground.
+   --focus and --brand >= 3:1 against every ground; --on-primary >= 4.5:1 on --primary (also at
+   the hover fade), and --primary is CIEDE2000 >= 15 from --red and --yellow
+   (tests/test_console_orange.py).
 
    The older token names (--ground, --surface-hi, --well, --text-muted …) stay as aliases, so
    notifications.css, install.css, offline.css and phone-app.css keep working unchanged. */
@@ -49,7 +53,9 @@
   --spark: #8a8f99;        /* sparklines, meter fills: neutral */
   --brand: #e4581c;
   --focus: #c94a14;
-  --key: #15171c;          /* the primary key: ink, not orange */
+  --primary: #f47b20;      /* the primary key's fill: one value in both themes */
+  --on-primary: #15171c;   /* dark ink on the orange in both themes, never white */
+  --key: #15171c;          /* checked boxes, switches on: ink, not orange */
   --on-key: #ffffff;
   --code-bg: #15171c;
   --code-text: #e7e8eb;
@@ -77,7 +83,7 @@
   --surface-lo: var(--panel-2);
   --well: var(--panel-2);
   --well-pressed: var(--hover);
-  --accent: var(--key);   /* chosen / on: ink. Orange is the logo and the focus ring only. */
+  --accent: var(--key);   /* chosen / on: ink (only the primary key and nav underline are orange) */
   --accent-text: var(--text);
   --on-accent: var(--on-key);
   --amber: var(--yellow);
@@ -119,6 +125,8 @@
   --spark: #7d828d;
   --brand: #f26b2e;
   --focus: #f26b2e;
+  --primary: #f47b20;
+  --on-primary: #0c0d10;
   --key: #e7e8eb;
   --on-key: #0c0d10;
   --code-bg: #0a0b0d;
