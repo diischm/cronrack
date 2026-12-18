@@ -37,9 +37,11 @@ EXPECTED_FILES = {
     "agent/protocol.py",
     "agent/report.py",
     "agent/requirements.txt",
+    "deploy/cronrack-agent",
     "deploy/cronrack-agent.service",
     "deploy/cronrack-docker-proxy.service",
     "deploy/cronrack-docker-proxy.socket",
+    "deploy/install.sh",
     "deploy/uninstall.sh",
 }
 

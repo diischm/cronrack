@@ -7,7 +7,8 @@ checks each claim on your own host. You don't have to take our word for any of i
 **Short version.** The agent runs as an unprivileged user in a tight systemd sandbox. It opens
 one outgoing TLS connection to your CronRack server and listens on no port. The server can
 send it two fixed messages and nothing else. It has no update mechanism and nothing in it runs
-code it receives. If your CronRack server is fully taken over, the attacker can read the
+code it receives; it changes only when you run `sudo cronrack-agent update`, which checks the
+package against the hash on GitHub, not the server's word. If your CronRack server is fully taken over, the attacker can read the
 reports your hosts send. They cannot run anything on those hosts.
 
 Contents: [runs as](#what-it-runs-as) · [sandbox](#the-systemd-sandbox) ·
@@ -331,8 +332,36 @@ but asks as your admin account, which checks the rules, not the token.
 
 The agent has no update code: nothing downloads, unpacks or replaces anything, and it can't
 write to its own code (`/opt/cronrack-agent` is root's, the filesystem is read-only to it).
-It changes only when **you** run `install.sh` as root. The guard tests fail if a download path,
-a file write, `sys.path` changes or dynamic imports are added.
+It changes only when **you** run `sudo cronrack-agent update` (or `install.sh`) as root.
+The guard tests fail if a download path, a file write, `sys.path` changes or dynamic imports
+are added.
+
+`cronrack-agent` is a separate root command next to the agent, not part of the sandboxed
+service: [deploy/cronrack-agent](../deploy/cronrack-agent). Nothing starts it but you (no
+timer, no server message; the server has no way to ask for it), and its `update`:
+
+1. asks your server which release it runs, with the agent's own token (`/agent/release`);
+2. downloads the package from your server;
+3. fetches **that release's** `cronrack-agent.tar.gz.sha256` from GitHub (a URL fixed in the
+   command, never taken from the server) and refuses the package unless it matches;
+4. refuses an older agent than the installed one, so a server can't roll you back to a
+   genuine but older release;
+5. runs `install.sh --upgrade` **from inside the verified package**. It never runs the
+   `install.sh` your server serves, so even the installer code is covered by GitHub's hash.
+
+So a compromised server can't use `update` to install anything that isn't a published
+release, at least as new as what you have. It does choose **which** published release you
+get, and when you run `update` is up to you. What you trust instead is whoever can publish
+releases on the GitHub repository, the same source the server itself is built from; the
+release workflow never replaces an asset, and turning on GitHub's immutable releases makes
+that hold for people too. `doctor`, `status` and `version`
+only read; `doctor` sends the server no token (it reads the agent's own journal to see
+whether the server accepted it). `set-token` writes only the `token` line, read hidden from
+your terminal.
+
+An automatic update timer is **deliberately not offered**: it would install every release
+within days without anyone reading the changelog, and its root service couldn't be
+sandboxed anywhere near 1.3.
 
 ## See exactly what is sent: --dry-run
 
@@ -401,9 +430,11 @@ to `--expect-sha256`. That pins the install to what you saw on the page, but a c
 server could show a matching hash for a changed package. To check the package against
 something the server doesn't control, use one of these two:
 
-- **The GitHub release.** Each release from v0.1.0 lists the agent package SHA-256 in its
-  notes ([releases](https://github.com/diischm/cronrack/releases)). Compare it with the hash
-  on the page, or use it as `HASH`.
+- **The GitHub release.** Each release has the agent package and its SHA-256 attached as
+  `cronrack-agent.tar.gz.sha256`, built from the tagged source by
+  [agent-release.yml](../.github/workflows/agent-release.yml)
+  ([releases](https://github.com/diischm/cronrack/releases)). Compare it with the hash on
+  the page, or use it as `HASH`. Upgrades check it for you: `sudo cronrack-agent update`.
 - **Build it from source.** The package is built byte for byte the same way on any machine:
 
 ```bash
@@ -427,13 +458,14 @@ release pipeline. Until then the source checkout above is the independent check.
 ## Removing it
 
 ```bash
-sudo bash install.sh --uninstall           # or: sudo bash uninstall.sh
-sudo bash install.sh --uninstall --purge   # also delete /etc/cronrack (the token)
+sudo cronrack-agent uninstall              # or: sudo bash install.sh --uninstall
+sudo cronrack-agent uninstall --purge      # also delete /etc/cronrack (the token)
 ```
 
 [`deploy/uninstall.sh`](../deploy/uninstall.sh) stops and removes `cronrack-agent.service`,
 `cronrack-docker-proxy.socket` and `.service`, the drop-in directory (egress lock),
-`/opt/cronrack-agent`, `/run/cronrack` and the `cronrack` user and group, and lists each thing
+`/opt/cronrack-agent`, `/run/cronrack`, the `/usr/local/bin/cronrack-agent` link and the
+`cronrack` user and group, and lists each thing
 it removed. It asks before deleting `/etc/cronrack`; kept, it is given to root. It downloads
 nothing. CronRack keeps no files in `/var`. Delete the host on the server too.
 
@@ -455,6 +487,7 @@ What can they do to a host running the agent?
 |---|---|
 | Run a command, script or code on a host | the server can send only `welcome` and `collect`; nothing received is executed; commands are fixed lists ([protocol](#the-two-messages-the-server-can-send), [guard tests](../agent/tests/test_guards.py)) |
 | Push an update to the agent | there is no update code, and the agent can't write its own files ([no auto-update](#no-auto-update)) |
+| Make `cronrack-agent update` install a changed or older agent | it checks the package against the release's hash on GitHub and refuses downgrades; it runs the package's own `install.sh`, never the server's |
 | Turn on a check the host's `agent.toml` doesn't allow, or point the agent at another server | the server can only narrow the checks; `server_url` and everything else come from the root-owned config |
 | Use the agent to control Docker | the agent isn't in the docker group, and the proxy allows only the read-only GETs above |
 | Read container secrets, files, SSH keys or logs | the agent doesn't read them, and the proxy strips them |
@@ -462,7 +495,9 @@ What can they do to a host running the agent?
 
 **The one exception is when you run the installer.** `install.sh` runs as root and installs
 what the server serves. A compromised server could hand out a modified installer or package,
-and you would run it with root rights at your next install or upgrade. That's why the install
+and you would run it with root rights at your next install, or at an upgrade done with
+`install.sh` by hand. (`sudo cronrack-agent update` doesn't have this gap: see
+[no auto-update](#no-auto-update).) That's why the install
 section above says to read `install.sh` before running it and to pass `--expect-sha256` with a
 hash from the GitHub release or built from the source, not the one the server shows. With `--expect-sha256`, a package the attacker changed is refused.
 Read install.sh itself before you run it: no checksum can vouch for a script the server hands
@@ -486,9 +521,11 @@ Two more parts of that install-time trust, stated plainly:
   build tools (setuptools) from PyPI into a temporary build environment; pip does not check
   those against hashes. If the build needs a C compiler that isn't there, websockets installs
   without its optional C speedups and works the same, a little slower.
-- `--upgrade` asks nothing so it can run from scripts. Running it **unattended** (cron,
-  Ansible on a timer) means every upgrade installs whatever the server serves at that time,
-  without anyone reading it. Upgrade by hand, or pin `--expect-sha256` in your automation.
+- `--upgrade` and `cronrack-agent update` ask nothing so they can run from scripts. Running
+  `install.sh --upgrade` **unattended** (cron, Ansible on a timer) means every upgrade
+  installs whatever the server serves at that time, without anyone reading it: pin
+  `--expect-sha256`. `cronrack-agent update` unattended installs only published, newer
+  releases, but still without anyone reading the changelog first. We'd upgrade by hand.
 
 The same holds for a man in the middle: TLS verification can't be switched off, and without the
 server's private key nobody can impersonate the server.

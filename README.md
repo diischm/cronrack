@@ -290,6 +290,26 @@ Update the server first. An older agent keeps working with a newer server, so yo
 need this when the agent changed (the CHANGELOG says so). On the host:
 
 ```bash
+sudo cronrack-agent update
+```
+
+It downloads the agent from your server, checks it against the SHA-256 attached to your
+server's release on GitHub (so a tampered server can't hand you a changed agent), refuses
+a downgrade, and then upgrades with the `install.sh` from inside that verified package. It
+asks nothing (safe from a script or Ansible), keeps the token, the CA, the Kubernetes
+settings and your Docker choice, does nothing if the agent is already current, and puts
+the previous version back if the new one doesn't keep running. `--check` only says
+whether an update is available. Details and exit codes:
+[docs/DEPLOY.md, 2.5](docs/DEPLOY.md#25-upgrading-an-agent).
+
+`sudo cronrack-agent doctor` checks a host that shows offline and prints a fix for each
+problem; `cronrack-agent status` shows what's installed; `sudo cronrack-agent set-token`
+takes a token you rotated in the host's settings.
+
+An agent installed before 0.6.0 doesn't have the command yet. Upgrade it once with the
+installer; from then on it has `cronrack-agent`:
+
+```bash
 SERVER=https://<your-server>
 HASH=<the new agent package SHA-256>
 f=$(mktemp) \
@@ -298,27 +318,17 @@ f=$(mktemp) \
   && sudo bash "$f" --server "$SERVER" --upgrade --expect-sha256 "$HASH"; rm -f "$f"
 ```
 
-The new hash is in the GitHub release notes for that version (from v0.1.0), or build it
+The hash is attached to each GitHub release as `cronrack-agent.tar.gz.sha256`, or build it
 from source ([docs/trust-the-agent.md](docs/trust-the-agent.md#installing-it-the-verifiable-way)).
-
-With Caddy's own certificate (Option B), trust the CA the installer already copied to the
-host: write the `curl` line as
+With Caddy's own certificate (Option B), write the `curl` line as
 `sudo curl -fsSL --cacert /etc/cronrack/ca.crt "$SERVER/agent/install.sh" > "$f"`
 (`sudo` on curl too, because only root can read that file; `> "$f"` instead of `-o "$f"`,
 because root may not write into your temporary file in `/tmp`).
 
-Agent 0.5.0 moves Docker access from the `docker` group to the read-only Docker proxy by
-itself during `--upgrade`.
-
-`--upgrade` asks nothing (safe from a script or Ansible), keeps the token, the CA, the
-Kubernetes settings and your Docker choice, does nothing if the agent is already current,
-and puts the previous version back if the new one doesn't keep running. It records what is
-installed in `/opt/cronrack-agent/INSTALLED`. Details and exit codes:
-[docs/DEPLOY.md, 2.5](docs/DEPLOY.md#25-upgrading-an-agent).
-
 ### Uninstall an agent
 
-On the host:
+On the host: `sudo cronrack-agent uninstall` (add `--purge` to delete `/etc/cronrack`,
+which holds the token, without being asked). An agent installed before 0.6.0:
 
 ```bash
 SERVER=https://<your-server>

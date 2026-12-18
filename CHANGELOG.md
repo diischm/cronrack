@@ -7,6 +7,25 @@ before 1.0.0, any release may change things that worked before, and the notes sa
 
 ### Security
 
+- **One-command agent upgrade that doesn't trust the server: `sudo cronrack-agent update`.**
+  Agent 0.6.0 installs a root command, `/usr/local/bin/cronrack-agent` (a link into the
+  checksummed package). `update` asks the server which release it runs (new
+  `GET /agent/release`, agent token required), downloads the package from the server,
+  and refuses it unless it matches that release's `cronrack-agent.tar.gz.sha256` on GitHub
+  (or `--expect-sha256` for offline hosts). It refuses downgrades (`--allow-downgrade`),
+  then runs `install.sh --upgrade` from inside the verified package, never the server's
+  copy, so even the installer is covered by GitHub's hash. Exit codes 8 (not verified),
+  9 (downgrade), 10 (`--check`: update available). The agent itself still has no update
+  code, the server can't start an update, and the unit file is unchanged (sandbox 1.3).
+- **`install.sh --package-file PATH`** (with `--upgrade` and `--expect-sha256` only):
+  installs a local package without downloading; what `cronrack-agent update` uses.
+  `--release TAG` records the release in `INSTALLED` (`release=`), so a later update can
+  refuse an older release that ships the same agent version.
+- **Release assets.** `.github/workflows/agent-release.yml` attaches
+  `cronrack-agent.tar.gz` and its `.sha256` to each published GitHub release, built from
+  the tagged source; it refuses a tag other than `v` + `SERVER_VERSION` and never replaces
+  an existing asset. It builds in the server's pinned base image, so the hash matches the
+  server's package byte for byte.
 - **Agent 0.5.0 is no longer in the docker group.** That group is root-equivalent. Docker
   access now goes through a new read-only proxy (`cronrack-docker-proxy.socket` and
   `.service`, `agent/docker_proxy.py`, standard library only). It allows three GET requests
@@ -49,6 +68,13 @@ before 1.0.0, any release may change things that worked before, and the notes sa
 
 ### Added
 
+- **`cronrack-agent doctor`, `status`, `version`, `set-token`, `uninstall`.** `doctor`
+  checks the install and config permissions, the service, DNS, TLS and the CA, clock skew,
+  whether the server accepted the token (read from the agent's journal, so no second
+  connection kicks the agent off), the egress lock, the Docker proxy and the sandbox score,
+  and prints a fix for each problem (exit 11 if any). It changes nothing, sends no token and
+  hides the server name unless `--show-host`. `set-token` replaces only the token (typed
+  in hidden) after you rotated it in the UI; it never asks the server for one.
 - **Activity entries carry their subject.** Each entry on the Activity page and in
   `/api/v1/activity.json` now also has `subject`, `subject_kind`, `subject_key` and
   `text_short` (the sentence without the name), so entries can be grouped per host, cluster

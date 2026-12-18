@@ -351,6 +351,9 @@ INFO agent.connection: Connected; reporting every 60s (updates, reboot, containe
 
 The host's page in CronRack shows the agent's and the server's version at the bottom.
 
+`sudo cronrack-agent doctor` runs every check at once (Part 4), and
+`cronrack-agent status` shows the installed version and which checks are on.
+
 ### 2.5 Upgrading an agent
 
 **Do you need to?** An older agent keeps working with a newer server, so you only need
@@ -358,6 +361,65 @@ to upgrade an agent when the **agent** changed. `CHANGELOG.md` says when it did,
 host's page shows the agent's version next to the server's.
 
 On the host, run:
+
+```bash
+sudo cronrack-agent update
+```
+
+That's the whole upgrade. It asks nothing and needs no terminal, so it also runs from a
+script, cron or Ansible. It:
+
+1. asks your server which release it runs (`/agent/release`, with the agent's own token),
+   and downloads the agent package from your server;
+2. fetches that release's `cronrack-agent.tar.gz.sha256` **from GitHub** and refuses the
+   package unless it matches. A server that was tampered with can't hand you a modified
+   agent: it would have to forge GitHub's file too. Exit 8, nothing changed;
+3. refuses an agent **older** than the installed one, or an **older release** than the one
+   it last installed (exit 9), so a tampered server can't push you back to an old version
+   either. `--allow-downgrade` if you really want one;
+4. stops there if that exact package is already installed: "Already up to date", nothing
+   restarted, exit 0 (exit 7 if the service isn't running: something stopped it, so it
+   starts nothing; see `sudo cronrack-agent doctor`);
+5. otherwise runs `install.sh --upgrade` **from inside the verified package**, never the
+   copy your server serves. That installs the new code, keeps every setting, restarts the
+   agent and checks that it **keeps running**, with the automatic rollback described below;
+6. prints `Upgraded the CronRack agent: 0.5.0 -> 0.6.0` and the sandbox score,
+   `Sandbox: 1.3 OK`. A number well above that means a drop-in or an edited unit file
+   loosened the sandbox ([trust-the-agent.md](trust-the-agent.md#the-systemd-sandbox)).
+
+Then check the host: `sudo cronrack-agent doctor` should end with "No problems found", and
+the host's "updated" time in CronRack moves again.
+
+The command is `/usr/local/bin/cronrack-agent`. On a distribution whose `sudo` doesn't
+search `/usr/local/bin` (the RHEL family's `secure_path`), type the full path:
+`sudo /usr/local/bin/cronrack-agent update`.
+
+| Option | What it does |
+|---|---|
+| `--check` | Only says whether a verified update is available: exit 10 if one is, 0 if not. Changes nothing |
+| `--expect-sha256 HASH` | For hosts that can't reach github.com: checks against this hash instead. Take it from the release page on GitHub (`cronrack-agent.tar.gz.sha256`), or run `python3 scripts/agent-package-sha256.py` in a checkout of that release |
+| `--allow-downgrade` | Lets an older agent replace the installed one |
+
+**Several hosts?** One loop from your PC, one password prompt per host:
+
+```bash
+for h in host-a host-b host-c; do
+  ssh -t "$h" sudo cronrack-agent update; echo "$h: exit $?"
+done
+```
+
+`ssh` passes on the command's exit code, so a failed or refused upgrade shows up as a
+non-zero exit on that line. There is no "upgrade all agents" button in the web UI, on
+purpose: the server can't make a host run anything
+([trust-the-agent.md](trust-the-agent.md#no-auto-update)).
+
+**Before the first GitHub release** there is no `.sha256` on GitHub yet, so `update` stops
+with exit 8. Until then use `--expect-sha256` with a hash you built from the source
+(`python3 scripts/agent-package-sha256.py` in a checkout of the version your server runs).
+
+**An agent without the command** (installed before agent 0.6.0) is upgraded once the old
+way below; from then on it has `cronrack-agent`. The same command also works for scripts
+that already use it:
 
 ```bash
 SERVER=https://cronrack.home.lan
@@ -368,10 +430,11 @@ f=$(mktemp) \
   && sudo bash "$f" --server "$SERVER" --upgrade --expect-sha256 "$HASH"; rm -f "$f"
 ```
 
-The new hash is in the release notes for that version (from v0.1.0), or build it from
-source ([trust-the-agent.md](trust-the-agent.md#installing-it-the-verifiable-way)). Your
-server also serves it at `$SERVER/agent/download/cronrack-agent.tar.gz.sha256`, but that is
-only the server's own word.
+The hash is attached to each GitHub release as `cronrack-agent.tar.gz.sha256`, or build it
+from source ([trust-the-agent.md](trust-the-agent.md#installing-it-the-verifiable-way)).
+Your server also serves it at `$SERVER/agent/download/cronrack-agent.tar.gz.sha256`, but
+that is only the server's own word. Then check the sandbox score yourself:
+`systemd-analyze security cronrack-agent | tail -1` (about `1.3 OK`).
 
 - `--cacert /etc/cronrack/ca.crt` is the CA the installer copied there during the
   install, so you don't need `cronrack-ca.crt` again. `/etc/cronrack` is readable only by
@@ -386,13 +449,14 @@ only the server's own word.
   `/etc/cronrack/agent.toml`). Upper or lower case, a trailing `/` and an explicit `:443`
   don't matter; anything else does.
 
-`--upgrade` **asks nothing and needs no terminal**, so you can run it from a script, cron
-or Ansible. It:
+**What `install.sh --upgrade` does** (also what `cronrack-agent update` runs):
 
 1. refuses (exit 3) if no agent is installed here: run the normal install instead;
 2. refuses (exit 4) if `--server` is a different server. Add `--server-change` if you
    really want to move the agent (it then updates `server_url`);
-3. downloads the agent and checks its SHA-256, exactly like the install;
+3. downloads the agent and checks its SHA-256, exactly like the install (with
+   `--package-file`, which `cronrack-agent update` uses, it downloads nothing and checks the
+   local package against `--expect-sha256`);
 4. stops right there if that exact version is already installed: "already up to date
    (0.2.0)", nothing is restarted, exit 0. If the agent service is **not running** at that
    moment, it exits 7 instead and still starts nothing: something stopped it, so look at
@@ -418,7 +482,8 @@ describes the old one. **Not** rolled back: the `websockets` library in the venv
 rollback itself doesn't come up, you get exit 5 and the agent is down. Either way, see
 why with `journalctl -u cronrack-agent -n 50`.
 
-**From a script or Ansible:** run the command in a shell with `set -o pipefail` (e.g.
+**From a script or Ansible:** prefer `sudo cronrack-agent update`, which has no download
+step to get wrong. With the old command, run it in a shell with `set -o pipefail` (e.g.
 Ansible's `shell` module with `executable: /bin/bash`), so a failed download (server
 down, wrong CA) makes the command fail instead of giving bash an empty script that
 "succeeds". Only one install or upgrade runs at a time on a host; a second one stops
@@ -435,10 +500,14 @@ that breaks off half-way runs nothing.
 | 5 | `--upgrade`: the agent did not keep running, and the rollback didn't either. The agent is **down** |
 | 6 | `--upgrade`: the new version did not keep running; the previous version was put back and runs (`websockets` is not rolled back) |
 | 7 | `--upgrade`: already up to date, but the agent service is not running. Nothing was changed or started; see `systemctl status cronrack-agent` and `journalctl -u cronrack-agent` |
+| 8 | `cronrack-agent update`: not verified. The package doesn't match the release's hash on GitHub (or `--expect-sha256`), GitHub had no hash for that release, or the server's answer wasn't a release tag. Nothing was changed |
+| 9 | `cronrack-agent update`: the server offers an older agent than the installed one. Nothing was changed (`--allow-downgrade` to do it anyway) |
+| 10 | `cronrack-agent update --check`: a verified update is available. Nothing was changed |
 
 **The `INSTALLED` file.** Every install and upgrade writes `/opt/cronrack-agent/INSTALLED`
 (`root:root`, mode 644, no secrets). It's what `--upgrade` compares with, and what a
-script can read to decide whether a host needs an upgrade:
+script can read to decide whether a host needs an upgrade (`cronrack-agent update --check`
+does that for you, verified):
 
 ```
 # CronRack agent install record. Written by install.sh; do not edit.
@@ -464,12 +533,11 @@ you pass `--new-token`. It needs a terminal, because it may ask questions.
 
 | You want to... | Run the install command with |
 |---|---|
-| upgrade the agent | use `--upgrade` instead (2.5) |
+| upgrade the agent | `sudo cronrack-agent update` instead (2.5) |
 | point it at a different server address | `--server https://new-name` (updates `server_url`) |
-| use a new token (after "Rotate token" in the host's settings) | `--new-token` (asks for it, replaces only the token) |
+| use a new token (after "Rotate token" in the host's settings) | `--new-token` (asks for it, replaces only the token). Simpler: `sudo cronrack-agent set-token`, which does only that and restarts the agent |
 | change the CA certificate | `--ca-file new-ca.crt` |
 | turn Docker checks on or off | nothing extra; it asks about Docker again |
-| turn host metrics off or back on | `--no-metrics` or `--metrics` (on by default; they only read `/proc` and `/sys`, and per-container numbers follow the Docker access choice) |
 | turn host metrics off or back on | `--no-metrics` or `--metrics` (on by default; they only read `/proc` and `/sys`, and per-container numbers follow the Docker access choice) |
 | turn on Kubernetes | `--k8s` or `--k8s-cluster-view` ([kubernetes-monitoring.md](kubernetes-monitoring.md)) |
 | turn on network checks | `--network`, optionally `--network-before "NAME=IP"` (a switch before the router; **upgrade the server first**, an older server refuses reports with these points) and `--network-hop "NAME=IP"` (a box after the router) ([network-monitoring.md](network-monitoring.md)) |
@@ -489,6 +557,14 @@ A re-run without `--ca-file` keeps using `/etc/cronrack/ca.crt` from the last in
 ### 2.7 Uninstall
 
 ```bash
+sudo cronrack-agent uninstall            # asks before deleting /etc/cronrack
+sudo cronrack-agent uninstall --purge    # also deletes /etc/cronrack, without asking
+```
+
+It runs `deploy/uninstall.sh` from the installed (verified) package and downloads nothing.
+An agent installed before 0.6.0 has no `cronrack-agent` command; use the installer:
+
+```bash
 SERVER=https://cronrack.home.lan
 f=$(mktemp) \
   && curl -fsSL --cacert cronrack-ca.crt "$SERVER/agent/install.sh" -o "$f" \
@@ -499,7 +575,8 @@ f=$(mktemp) \
 `--uninstall` downloads nothing, so it needs no hash. `deploy/uninstall.sh` (served at
 `$SERVER/agent/uninstall.sh`) does the same and can be fetched the same way.
 
-This stops and removes the service, `/opt/cronrack-agent` and the `cronrack` user. It asks
+This stops and removes the service, `/opt/cronrack-agent`, the `cronrack-agent` command
+and the `cronrack` user. It asks
 before deleting `/etc/cronrack` (your config with the token, and the CA certificate). If
 you keep it, it's switched to `root:root`, and a later install picks it up again. Then
 delete the host in the web UI (host settings → Delete), which also invalidates its token.
@@ -529,9 +606,10 @@ image sets `SQLITE_PATH=/data/db.sqlite3`. The volume and the files in it stay e
 as they are, so `git pull` and `docker compose up -d --build` keep your database. Only
 if you wrote your own commands or scripts with the old path (`data/db.sqlite3` inside
 the app), change them to `/data/db.sqlite3`, like the backup commands below.
-Then upgrade the agents with `--upgrade` on each host (2.5), if the CHANGELOG says the
-agent changed; they download the new agent from your server. An older agent keeps
-working with a newer server in the meantime.
+Then upgrade the agents with `sudo cronrack-agent update` on each host (2.5), if the
+CHANGELOG says the agent changed; they download the new agent from your server and check
+it against the release on GitHub. An older agent keeps working with a newer server in the
+meantime.
 
 ### 3.2 Back up
 
@@ -590,11 +668,19 @@ docker compose run --rm --no-deps -T --entrypoint tar caddy xzf - -C /data < cad
 
 ## Part 4: troubleshooting
 
+**On a host, start with `sudo cronrack-agent doctor`.** It checks the install and the
+config's permissions, the service, DNS, TLS and the CA, the clock, whether the server
+accepted the agent's token (from the agent's own log, without connecting a second time),
+the egress lock, the Docker proxy and the sandbox score, and prints a fix for each problem.
+It changes nothing and sends no token. The output shows the server as `<server>` (add
+`--show-host` to name it), so you can paste it into an issue.
+
 ### A host is stuck on "Waiting for first report"
 
 The agent hasn't managed to connect and report. On that host:
 
 ```bash
+sudo cronrack-agent doctor
 systemctl status cronrack-agent
 journalctl -u cronrack-agent -n 50
 ```
@@ -740,8 +826,9 @@ scripts/smoke_test.sh
 `tests/install/` runs `deploy/install.sh` for real, as root, in throwaway Debian
 containers with a fake `systemctl` and no network (`pytest tests/install`; it needs Docker
 and is skipped without it, except in CI). It covers `--upgrade` (refusals, exit codes,
-everything kept, no questions, "already up to date", rollback), the `INSTALLED` record and
-the Docker question's default. What it can't cover is a real systemd and a real server, so
+everything kept, no questions, "already up to date", rollback), the `INSTALLED` record,
+the Docker question's default and the `cronrack-agent` command (`update` against a
+stand-in for GitHub, every refusal, `doctor`, `status`, `set-token`, `uninstall`). What it can't cover is a real systemd and a real server, so
 run these by hand on a test host (a VM or spare Pi) before a release. Each one starts from
 the state the previous one left.
 
@@ -754,10 +841,14 @@ the state the previous one left.
 | 5 | **`--new-token`** | Rotate the token in the UI, re-run with `--new-token`, paste the new one | "Token replaced"; exactly one `token =` line, the new one; every other line unchanged; still `root:cronrack` 640; agent reconnects |
 | 6 | `--new-token`, bad input | Re-run with `--new-token`, type `not a token` | Refused with "doesn't look like a CronRack token; nothing was changed"; old token kept |
 | 7 | Docker installed later | Install Docker, re-run; answer `y`, then re-run and press Enter, then re-run and answer `n` | First question ends in `[y/N]`; `y` installs the read-only Docker proxy (`/etc/systemd/system/cronrack-docker-proxy.socket` and `.service`, `[docker] enabled = true`) and `id cronrack` still shows no docker group; the next question is "Docker access is on. Keep it? [Y/n]" and Enter keeps it; `n` removes the proxy; the service is started every time |
-| 7a | **`--upgrade`, already current** | Run the `--upgrade` command from 2.5 | "Already up to date (X.Y.Z)"; exit 0; `systemctl status` shows the service was not restarted |
-| 7b | **`--upgrade` after a server update that changed the agent** | Update the server (3.1), run the `--upgrade` command | No questions; "Upgraded the CronRack agent: old -> new"; `agent.toml` unchanged (`sudo sha256sum` before and after); Docker drop-in unchanged; `/opt/cronrack-agent/INSTALLED` has the new version; host page shows the new agent version |
-| 7c | `--upgrade` from a script | `ssh host 'f=$(mktemp) && sudo curl ... > "$f" && sudo bash "$f" --server ... --upgrade --expect-sha256 ...; rm -f "$f"'; echo $?` (no terminal, no `less`) | Works the same, exit 0 |
-| 8 | **`--uninstall`, keep config** | The 2.7 command, answer `n` | Agent and Docker proxy stopped and disabled; their unit files and drop-ins removed; `/opt/cronrack-agent` and `/run/cronrack` gone; `cronrack` user and group gone; `/etc/cronrack` kept as `root:root`; a "Removed:" list at the end |
+| 7a | **`update`, already current** | `sudo cronrack-agent update` | "Already up to date (X.Y.Z)"; exit 0; `systemctl status` shows the service was not restarted |
+| 7b | **`update` after a server update that changed the agent** | Update the server (3.1), publish its release, run `sudo cronrack-agent update` | No questions; "matches release vX.Y.Z on GitHub"; "Upgraded the CronRack agent: old -> new"; "Sandbox: 1.3 OK"; `agent.toml` unchanged (`sudo sha256sum` before and after); Docker proxy unchanged; `/opt/cronrack-agent/INSTALLED` has the new version; host page shows the new agent version |
+| 7c | `update` from a script | `ssh host 'sudo -n cronrack-agent update' </dev/null; echo $?` (no terminal) | Works the same; the printed exit code is the update's own (0). There is no cleanup step after it that could hide a failure |
+| 7d | `update --check` | Before 7b: `sudo cronrack-agent update --check; echo $?` | "Update available: old -> new"; exit 10; nothing changed |
+| 7e | **`doctor`** | `sudo cronrack-agent doctor`, then `sudo systemctl stop cronrack-agent` and run it again, then start the agent | First run: "No problems found", exit 0, no token and no server name in the output. Second run: "the agent service is not running" with a fix, exit 11 |
+| 7f | **`set-token`** | Rotate the token in the UI, `sudo cronrack-agent set-token`, paste it | "Token replaced"; exactly one `token =` line; still `root:cronrack` 640; agent reconnects; `doctor` shows it connected |
+| 7g | An older agent | On a host installed before 0.6.0, the old 2.5 command once | `/usr/local/bin/cronrack-agent` exists afterwards; `cronrack-agent version` prints the new version |
+| 8 | **`uninstall`, keep config** | `sudo cronrack-agent uninstall`, answer `n` | Agent and Docker proxy stopped and disabled; their unit files and drop-ins removed; `/opt/cronrack-agent`, `/run/cronrack` and `/usr/local/bin/cronrack-agent` gone; `cronrack` user and group gone; `/etc/cronrack` kept as `root:root`; a "Removed:" list at the end |
 | 9 | Reinstall over a kept config | Run the install command | No token question; `agent.toml` and `ca.crt` back to `root:cronrack` 640; agent connects |
 | 10 | **`--uninstall`, delete config** | `--uninstall`, answer `y` | `/etc/cronrack`, `/opt/cronrack-agent` and the user are all gone |
 

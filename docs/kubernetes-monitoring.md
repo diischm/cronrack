@@ -198,7 +198,7 @@ It then:
    `enabled = true`, `cluster_view = true`, `api_server`, `token_file`, `ca_file`.
 
 Run the install command with `--k8s-cluster-view` again to rotate the token: it asks
-"Replace it? [y/N]". Upgrading the agent with `--upgrade` (see
+"Replace it? [y/N]". Upgrading the agent with `sudo cronrack-agent update` (see
 [DEPLOY.md, 2.5](DEPLOY.md#25-upgrading-an-agent)) keeps the token, the CA copy and every
 `[kubernetes]` setting as they are, and asks nothing. Other flags:
 
