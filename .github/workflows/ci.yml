@@ -84,10 +84,28 @@ jobs:
 
       - run: pip-audit -r scripts/ci/pr-bouncer-requirements.txt
 
-  tests:
-    name: Tests (pytest)
+  # The suite outgrew one 20-minute job, so it runs as parallel shards. Each shard takes
+  # what the ones before it leave out, so a new test file lands in a shard by itself.
+  # tests/ci/test_ci_pytest_shards.py checks that together they collect every test once.
+  test-shard:
+    name: Tests (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20  # tests/install builds a test image and runs ~35 containers
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: unit
+            args: --ignore=tests/install
+          # tests/install builds a test image and runs deploy/install.sh in containers.
+          - shard: install.sh
+            args: tests/install --ignore=tests/install/test_agent_command.py
+          - shard: agent command
+            args: tests/install/test_agent_command.py
+    # tests/install runs deploy/install.sh in throwaway Docker containers. Locally
+    # those tests skip without Docker; here they must run, so a missing Docker fails.
+    env:
+      CRONRACK_REQUIRE_INSTALL_TESTS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -101,11 +119,24 @@ jobs:
 
       - run: pip install -r requirements-dev.txt
 
-      # tests/install runs deploy/install.sh in throwaway Docker containers. Locally
-      # those tests skip without Docker; here they must run, so a missing Docker fails.
-      - run: pytest -v
+      - run: pytest -v $PYTEST_ARGS
         env:
-          CRONRACK_REQUIRE_INSTALL_TESTS: "1"
+          PYTEST_ARGS: ${{ matrix.args }}
+
+  # One check that is green only when every shard passed. always(): without it a failed
+  # shard would leave this job "skipped" instead of failed.
+  tests:
+    name: Tests (pytest)
+    needs: test-shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every test shard passed
+        env:
+          RESULT: ${{ needs.test-shard.result }}
+        run: test "$RESULT" = success
+
   gitleaks:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-24.04
