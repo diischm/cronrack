@@ -14,7 +14,9 @@ host collects checks (updates, containers, systemd, disks) and reports to a self
 server, which shows a red/yellow/green status page and alerts you only when something changes.
 You reach it through your own VPN. It is never a hosted service and never phones home.
 
-![Project Screenshot](https://i.imgur.com/06hw8O2.gif)
+<p align="center">
+  <img src="docs/img/cronrack-banner.gif" alt="CronRack, your homelab answered in 10 seconds, with Butter the Cat waving" width="800">
+</p>
 
 ## MVP
 
