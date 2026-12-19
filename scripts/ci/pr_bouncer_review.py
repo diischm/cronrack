@@ -37,7 +37,12 @@ def review_problem(review) -> str | None:
         return "risk_score is not a number from 1 to 10"
     if "existing_risk_score" in review and not is_score(review["existing_risk_score"]):
         return "existing_risk_score is not a number from 1 to 10"
-    for key in ("critical_issues", "finding_evaluations", "existing_code_issues"):
+    for key in (
+        "critical_issues",
+        "finding_evaluations",
+        "existing_code_issues",
+        "recommendations",
+    ):
         items = review.get(key, [])
         if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
             return f"{key} is not a list of objects"

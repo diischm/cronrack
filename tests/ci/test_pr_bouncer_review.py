@@ -29,6 +29,10 @@ BAD_REVIEWS = [
     GOOD | {"critical_issues": None},
     GOOD | {"critical_issues": ["bad"]},
     GOOD | {"finding_evaluations": ["bad"]},
+    # PR Bouncer's plain-text fallback (after a 503 in JSON mode) can return strings here;
+    # posting the review then crashes on rec.get().
+    GOOD | {"recommendations": ["Add a test"]},
+    GOOD | {"recommendations": "none"},
 ]
 
 # What PR Bouncer's script does around call_gemini, reduced to what matters here.
