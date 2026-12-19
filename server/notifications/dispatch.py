@@ -236,6 +236,53 @@ def _clear(row: FindingState, now: datetime, quietly: bool = False) -> bool:
     return resolved
 
 
+def end_quietly(subject: Subject, fingerprint: str, now: datetime) -> bool:
+    """The user just hid this problem ("This is expected" or a snooze): end its open row
+    now, without a message, and drop any message for it that hasn't gone out yet.
+
+    The next report would end it the same way (sync's `suppressed`); doing it at once means
+    a message held by the cooldown or quiet hours can't still go out after the user hid it.
+    True if an open row was ended.
+    """
+    row = (
+        FindingState.objects.select_for_update()
+        .filter(fingerprint=fingerprint, resolved_at__isnull=True, **_scope(subject))
+        .first()
+    )
+    if row is None:
+        return False
+    row.held_since = None  # saved below: nothing waits for the morning bundle any more
+    row.clear_streak += 1
+    row.resolved_at = now
+    row.announce = NOTHING
+    row.announced_severity = ""
+    row.save(
+        update_fields=[
+            "clear_streak",
+            "resolved_at",
+            "announce",
+            "announced_severity",
+            "held_since",
+        ]
+    )
+    return True
+
+
+def forget_ended(subject: Subject, fingerprint: str) -> int:
+    """The user showed a hidden problem again: forget its quietly ended row, so if the problem
+    is still there the next evaluation opens it fresh, with its message. Without this, a
+    problem shown again within FLAP_WINDOW would reopen silently (the flap guard).
+    Only rows that ended without a message owed are removed (history, not an outbox)."""
+    deleted, _ = FindingState.objects.filter(
+        fingerprint=fingerprint,
+        resolved_at__isnull=False,
+        announce=NOTHING,
+        announced_severity="",
+        **_scope(subject),
+    ).delete()
+    return deleted
+
+
 def sweep_offline(now: datetime | None = None) -> int:
     """Scheduler: count passes with an offline host or cluster back; resolve at 2.
 

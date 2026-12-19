@@ -2,7 +2,29 @@
 {# One issue in "Needs your attention" (host detail). `issue` = the issue dict (handoff 6.2). #}
 {# The status icon says the severity by shape (triangle / exclamation / "i") and, visually #}
 {# hidden, in words ("Needs you", "Heads up", "Info"). Info rows have muted text. #}
+{% comment %}
+  "Hide…" (rules.views.host_hide): a native <details>, so it works without JavaScript. The
+  form names the problem by its hex fingerprint only, never by agent text; each choice is
+  its own submit key. Needs `host` and `hide_choices` in the context (hosts.presenters).
+{% endcomment %}
 <li class="issue-line issue-line--{% if issue.severity == 'red' %}red{% elif issue.severity == 'yellow' %}yellow{% else %}info{% endif %}">
   {% if issue.severity == "red" or issue.severity == "yellow" %}{% include "components/status_icon.html" with status=issue.severity label=None %}{% else %}{% include "components/status_icon.html" with status="info" label=None %}{% endif %}
   <span class="issue-line__text">{{ issue.text }}</span>
+  {% if issue.can_hide and host.id %}
+    <details class="hide-menu">
+      <summary class="hide-menu__key">Hide…<span class="visually-hidden"> {{ issue.text }}</span></summary>
+      <form class="hide-menu__form" method="post" action="{% url 'host-hide' host.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="fingerprint" value="{{ issue.fingerprint }}">
+        <p class="hide-menu__help muted" id="hide-help-{{ issue.fingerprint|slice:':12' }}">Hidden from the overview, no Discord pings. Show it again any time from this page; a snooze comes back by itself.</p>
+        <div class="field">
+          <label class="field__label" for="hide-note-{{ issue.fingerprint|slice:':12' }}">Note (optional)</label>
+          <input class="well" id="hide-note-{{ issue.fingerprint|slice:':12' }}" type="text" name="note" maxlength="{{ note_max }}" autocomplete="off" aria-describedby="hide-help-{{ issue.fingerprint|slice:':12' }}">
+        </div>
+        <div class="hide-menu__keys">
+          {% for value, label in hide_choices %}<button type="submit" class="btn btn--sm" name="choice" value="{{ value }}">{{ label }}</button>{% endfor %}
+        </div>
+      </form>
+    </details>
+  {% endif %}
 </li>

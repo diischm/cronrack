@@ -68,6 +68,14 @@ before 1.0.0, any release may change things that worked before, and the notes sa
 
 ### Added
 
+- **Hide a problem you expect, from the host page.** Each problem has a "Hide…" key:
+  "This is expected" (until you show it again), "Snooze 1 day" or "Snooze 7 days", with an
+  optional note. A hidden problem leaves the overview and the host's colour at once, and its
+  Discord pings end without a "resolved" message; a message still held back for it is
+  dropped. "Hidden here (N)" on the host page lists them with "Show again". Only a problem
+  the host has right now can be hidden, and "stopped reporting" never can (use
+  maintenance). Before this, hiding was only possible in the Django admin.
+
 - **`cronrack-agent doctor`, `status`, `version`, `set-token`, `uninstall`.** `doctor`
   checks the install and config permissions, the service, DNS, TLS and the CA, clock skew,
   whether the server accepted the token (read from the agent's journal, so no second

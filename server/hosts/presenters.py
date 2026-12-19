@@ -32,8 +32,11 @@ from rules.engine import (
     effective_status,
     evaluate,
     sort_hosts,
+    suppression_active,
     top_issues,
 )
+from rules.forms import CHOICE_LABELS, NOTE_MAX
+from rules.hiding import can_hide
 from rules.k8s import pod_severity
 from rules.models import RuleOverride, Suppression
 from rules.registry import get_rule
@@ -88,8 +91,16 @@ def active_findings(host: Host, now: datetime, data: OwnerData) -> list[Finding]
     from OwnerData.status, and the UI says it in the host's "Offline · last report …"
     line, so an issue line would only repeat it.
     """
+    return split_findings(host, now, data)[0]
+
+
+def split_findings(
+    host: Host, now: datetime, data: OwnerData
+) -> tuple[list[Finding], list[Finding]]:
+    """(active, hidden): the host's current problems, after overrides, split by the user's
+    "This is expected" and snoozes. Offline is left out of both (see active_findings)."""
     if host.latest_report is None:
-        return []
+        return [], []
     findings = evaluate(
         host,
         host.latest_report,
@@ -98,8 +109,55 @@ def active_findings(host: Host, now: datetime, data: OwnerData) -> list[Finding]
         latest=data.latest,
         notify=data.notify,
     )
-    active, _ = apply_suppressions(findings, host, now, suppressions=data.suppressions)
-    return [f for f in active if f.rule_id != OFFLINE_RULE]
+    active, hidden = apply_suppressions(findings, host, now, suppressions=data.suppressions)
+    return (
+        [f for f in active if f.rule_id != OFFLINE_RULE],
+        [f for f in hidden if f.rule_id != OFFLINE_RULE],
+    )
+
+
+def hidden_list(
+    host: Host, hidden: list[Finding], now: datetime, data: OwnerData
+) -> list[dict[str, Any]]:
+    """The host page's "Hidden here" list: every "This is expected" and running snooze of
+    the host, oldest first, with the problem's text when it is still there. Notes and
+    subjects are user and agent text: the template escapes them."""
+    current = {f.fingerprint: f for f in hidden}
+    rows = []
+    seen: set[str] = set()
+    for row in sorted(data.suppressions, key=lambda r: (r.created_at, r.pk)):
+        if row.host_id != host.pk or not suppression_active(row, now):
+            continue
+        if row.fingerprint in seen:
+            continue  # a duplicate (e.g. made in the admin): one line per problem
+        seen.add(row.fingerprint)
+        finding = current.get(row.fingerprint)
+        if finding is not None:
+            text = finding.text
+        else:
+            try:
+                title = get_rule(row.rule_id).title
+            except KeyError:  # renamed or removed rule, or a typo in the admin
+                title = row.rule_id
+            name = row.subject.partition(":")[2] or row.subject
+            text = f"{title}: {name}" if name else title
+        if row.kind == Suppression.Kind.EXPECTED:
+            label = "This is expected"
+        else:
+            label = (
+                f"Snoozed until {day(row.expires_at, now, data.tz)} "
+                f"{clock(row.expires_at, data.tz)}"
+            )
+        rows.append(
+            {
+                "id": row.pk,
+                "text": text,
+                "label": label,
+                "note": row.note,
+                "now": finding is not None,
+            }
+        )
+    return rows
 
 
 def issue_dict(finding: Finding) -> dict[str, Any]:
@@ -561,7 +619,7 @@ def _kubernetes_panel(host: Host, report: dict, data: OwnerData) -> dict[str, An
 def detail_context(host: Host, now: datetime, metrics_range: str = DEFAULT_RANGE) -> dict[str, Any]:
     """`metrics_range` must already be clean (metrics.presenters.clean_range)."""
     data = OwnerData(host.owner)
-    findings = active_findings(host, now, data)
+    findings, hidden = split_findings(host, now, data)
     report = host.latest_report
     context: dict[str, Any] = {
         "host": {
@@ -574,7 +632,13 @@ def detail_context(host: Host, now: datetime, metrics_range: str = DEFAULT_RANGE
             # until the first one arrives. The template escapes it like any agent data.
             "agent_version": report.get("agent_version") if report else None,
         },
-        "issues": [issue_dict(f) for f in top_issues(findings, n=len(findings))],
+        "issues": [
+            {**issue_dict(f), "can_hide": can_hide(f)}
+            for f in top_issues(findings, n=len(findings))
+        ],
+        "hidden": hidden_list(host, hidden, now, data),
+        "hide_choices": list(CHOICE_LABELS.items()),
+        "note_max": NOTE_MAX,
         "updates": None,
         "containers": None,
         "failed_units": None,

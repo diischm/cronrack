@@ -329,7 +329,7 @@ def evaluate_cluster(
     )
 
 
-def _suppression_active(suppression, now: datetime) -> bool:
+def suppression_active(suppression, now: datetime) -> bool:
     if suppression.kind == "expected":
         return True
     if suppression.kind == "snooze":
@@ -355,7 +355,7 @@ def apply_suppressions(
         for s in suppressions
         if getattr(s, column, None) == host.pk
         and s.owner_id == host.owner_id
-        and _suppression_active(s, now)
+        and suppression_active(s, now)
     }
     active, suppressed = [], []
     for finding in findings:
