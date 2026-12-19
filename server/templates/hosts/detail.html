@@ -111,6 +111,26 @@ sudo journalctl -u cronrack-agent -n 50 --no-pager</pre>
       {% elif host.status != "offline" %}
         <p class="muted">Nothing needs you on this host.</p>
       {% endif %}
+      {% if hidden %}
+        {# What the user hid here ("This is expected" / snoozed), each with Show again. #}
+        <details class="hidden-list">
+          <summary>Hidden here ({{ hidden|length }})</summary>
+          <ul class="plain-list">
+            {% for row in hidden %}
+              <li class="hidden-row">
+                <div class="hidden-row__what">
+                  <span>{{ row.text }}</span>
+                  <span class="muted">{{ row.label }}{% if not row.now %} · Not happening now{% endif %}{% if row.note %} · {{ row.note }}{% endif %}</span>
+                </div>
+                <form method="post" action="{% url 'suppression-show' row.id %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn--sm">Show again<span class="visually-hidden">: {{ row.text }}</span></button>
+                </form>
+              </li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
     </section>
 
     {% comment %}

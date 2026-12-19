@@ -12,6 +12,7 @@ urlpatterns = [
     path("", include("network.urls")),
     path("", include("activity.urls")),
     path("", include("prefs.urls")),
+    path("", include("rules.urls")),
     # Public: install.sh and the agent package (no secrets inside).
     path("", include("agents.urls")),
     # Public: the installable app's manifest, service worker and offline page.

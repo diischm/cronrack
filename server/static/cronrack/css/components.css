@@ -268,6 +268,24 @@ summary { cursor: pointer; padding-block: 6px; }
 .issue-list > .issue-line:last-child { border-bottom: 0; }
 .issue-line__text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .issue-line--info { color: var(--text-muted); }
+/* "Hide…" on a problem: a quiet text key on the right; open, the form takes the full row. */
+.issue-line:has(.hide-menu) { flex-wrap: wrap; }
+.hide-menu { margin-left: auto; color: var(--text-muted); font-size: 12.5px; }
+.hide-menu[open] { flex-basis: 100%; padding-bottom: var(--space-2); color: var(--text); }
+.hide-menu__key { text-align: right; list-style: none; }
+.hide-menu__key::-webkit-details-marker { display: none; }
+@media (pointer: coarse) {
+  .hide-menu__key { display: flex; align-items: center; justify-content: flex-end; min-height: 44px; }
+}
+.hide-menu__form { display: flex; flex-direction: column; gap: var(--space-2); }
+.hide-menu__help { margin: 0; }
+.hide-menu__keys { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.hidden-list { margin-top: var(--space-2); color: var(--text-muted); }
+.hidden-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--line); }
+.hidden-row:last-child { border-bottom: 0; }
+.hidden-row__what { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0;
+  overflow-wrap: anywhere; color: var(--text); }
 
 .app-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
 @media (min-width: 900px) { .app-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
