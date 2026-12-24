@@ -152,7 +152,15 @@ EXAMPLE_DETAIL_CONTEXT = {
             "category": "disk",
         },
     ],
-    "updates": {"total": 4, "security": 0, "reboot_required": True},
+    "updates": {
+        "total": 4,
+        "security": 0,
+        "other": 4,
+        "reboot_required": True,
+        "security_level": "",
+        "other_level": "yellow",
+        "reboot_level": "yellow",
+    },
     "containers": {
         "problems": [],
         "healthy": [

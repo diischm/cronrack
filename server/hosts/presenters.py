@@ -654,10 +654,25 @@ def detail_context(host: Host, now: datetime, metrics_range: str = DEFAULT_RANGE
     )
     context["kubernetes"] = _kubernetes_panel(host, report, data)
     if report.get("updates") is not None:
+        total = report["updates"]["total"]
+        security = report["updates"]["security"]
+        # The colour of each row is the severity of its live finding, so a snoozed, "expected",
+        # disabled or re-rated rule shows the way the rule engine says, never from raw counts.
+        levels = {
+            f.rule_id: f.severity
+            for f in findings
+            if f.rule_id.startswith("updates.") and f.severity in ("red", "yellow")
+        }
         context["updates"] = {
-            "total": report["updates"]["total"],
-            "security": report["updates"]["security"],
+            "total": total,
+            "security": security,
+            # The non-security ones, as the "N updates pending" rule counts them. The serializer
+            # rejects security > total; max() only keeps a bad stored report from showing "-2".
+            "other": max(total - security, 0),
             "reboot_required": report.get("reboot_required") is True,
+            "security_level": levels.get("updates.security_pending", ""),
+            "other_level": levels.get("updates.pending", ""),
+            "reboot_level": levels.get("updates.reboot_required", ""),
         }
     context["containers"] = _container_sections(report, findings)
     context["failed_units"] = report.get("failed_units")
@@ -696,7 +711,9 @@ def host_preview(host: Host, now: datetime) -> dict[str, Any]:
         "report_received_at": iso_utc(host.report_received_at),
         "url": reverse("host-detail", args=[host.pk]),
         "issues": [{"text": i["text"], "severity": i["severity"]} for i in detail["issues"]],
-        "updates": detail["updates"],
+        "updates": None
+        if detail["updates"] is None
+        else {k: detail["updates"][k] for k in ("total", "security", "reboot_required")},
         "containers": None
         if containers is None
         else {

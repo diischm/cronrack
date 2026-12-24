@@ -316,6 +316,15 @@ summary { cursor: pointer; padding-block: 6px; }
 .readout-well__value { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em;
   line-height: 1.25; overflow-wrap: anywhere; }
 
+/* Label / value rows (System panel): hairline rows like the disk lines, numbers right-aligned. */
+.kv-list { margin: 0; display: flex; flex-direction: column; }
+.kv-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: var(--space-3); min-height: 32px; border-bottom: 1px solid var(--line); }
+.kv-line:last-child { border-bottom: 0; }
+.kv-line > dt { min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.kv-line > dd { margin: 0; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.app-panel--stale .kv-line > dt { color: var(--text-faint); }
+
 .item-list { display: flex; flex-direction: column; }
 .item-list > .item-row { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .item-list > .item-row:last-child { border-bottom: 0; }

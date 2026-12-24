@@ -627,7 +627,15 @@ def test_detail_page_sections(alice_client: Client, alice):
         "id", "name", "status", "status_label", "last_seen_human", "has_report",
         "agent_version",
     }  # fmt: skip
-    assert ctx["updates"] == {"total": 12, "security": 3, "reboot_required": True}
+    assert ctx["updates"] == {
+        "total": 12,
+        "security": 3,
+        "other": 9,
+        "reboot_required": True,
+        "security_level": "red",
+        "other_level": "yellow",
+        "reboot_level": "yellow",
+    }
     assert ctx["containers"]["problems"] == [
         {"name": "nginx", "state": "restarting", "status": "Restarting (1) 5s ago"}
     ]
