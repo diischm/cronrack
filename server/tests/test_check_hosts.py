@@ -106,9 +106,17 @@ def test_connected_and_reporting_stays(alice):
 
 @pytest.mark.parametrize("status", ["waiting", "offline", "maintenance"])
 def test_skipped_statuses(alice, status):
-    reported_host(alice, connected=False, seen_ago=10_000, status=status)
+    host = reported_host(alice, connected=False, seen_ago=10_000, status=status)
+    if status == "maintenance":  # a running pause
+        Host.objects.filter(pk=host.pk).update(maintenance_until=NOW + timedelta(days=1))
     assert mark_silent_hosts_offline(NOW) == []
     assert not StatusEvent.objects.exists()
+
+
+def test_a_host_whose_pause_ended_is_marked_offline_again(alice):
+    host = reported_host(alice, connected=False, seen_ago=10_000, status="maintenance")
+    Host.objects.filter(pk=host.pk).update(maintenance_until=NOW - timedelta(minutes=1))
+    assert [h.pk for h in mark_silent_hosts_offline(NOW)] == [host.pk]
 
 
 def test_never_reported_is_not_offline(alice):

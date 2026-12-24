@@ -101,6 +101,10 @@ class StatusEvent(models.Model):
             return " ", "OK again" if self.new_status == "green" else f"went {self.new_status}"
         if self.new_status == "offline":
             short = "went offline"
+        elif self.new_status == "maintenance":
+            short = "was paused"
+        elif self.old_status == "maintenance":
+            short = f"is no longer paused ({self.new_status})"
         elif self.old_status == "offline":
             short = f"is back online ({self.new_status})"
         elif self.old_status == "waiting":

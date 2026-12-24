@@ -141,3 +141,8 @@ class Rule:
             fix=fix,
             fingerprint=fingerprint(self.id, f"{ctx.scope_prefix}{ctx.host_id}", subject),
         )
+
+
+def node_key(name: Any) -> str:
+    """How a host name and a Kubernetes node name are compared: first DNS label, lowercased."""
+    return name.lower().split(".")[0] if isinstance(name, str) else ""

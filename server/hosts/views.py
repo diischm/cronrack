@@ -12,7 +12,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.defaultfilters import pluralize
 from django.utils import timezone
@@ -33,7 +33,14 @@ from hosts.presenters import (
     overview_context,
 )
 from hosts.samples import EXAMPLE_DETAIL_CONTEXT
-from hosts.services import close_agent, just_reported, request_collect
+from hosts.services import (
+    PAUSE_DAYS,
+    close_agent,
+    just_reported,
+    pause_host,
+    request_collect,
+    resume_host,
+)
 from metrics.presenters import clean_range
 from rules.engine import effective_status
 
@@ -341,6 +348,7 @@ def _settings_page(
             "rotate_notice": rotate_notice,
             "rotate_error": rotate_error,
             "revoke_error": revoke_error,
+            "pause_days": PAUSE_DAYS,
         },
         status=status,
     )
@@ -405,3 +413,32 @@ def host_delete(request: HttpRequest, host_id: int) -> HttpResponse:
     host.delete()  # cascades to its token and activity
     messages.success(request, f"Deleted {name}.")
     return redirect("overview")
+
+
+@login_required
+@require_POST
+def host_pause(request: HttpRequest, host_id: int) -> HttpResponse:
+    """Pause a host turned off on purpose, for one of the fixed lengths (hosts.services)."""
+    host = get_owned_host(request.user, host_id)
+    raw = request.POST.get("days", "")
+    if not raw.isdecimal() or int(raw) not in PAUSE_DAYS:
+        return HttpResponseBadRequest("Bad request.")
+    if host.latest_report is None:
+        # Waiting for its first report: nothing to pause (the page offers no key for it).
+        return HttpResponseBadRequest("This host hasn't reported yet.")
+    host = pause_host(host, int(raw))
+    messages.success(request, f"Paused {host.name} for {pluralize_days(int(raw))}.")
+    return redirect("host-settings", host_id=host.pk)
+
+
+@login_required
+@require_POST
+def host_resume(request: HttpRequest, host_id: int) -> HttpResponse:
+    host = get_owned_host(request.user, host_id)
+    host = resume_host(host)
+    messages.success(request, f"{host.name} is no longer paused.")
+    return redirect("host-settings", host_id=host.pk)
+
+
+def pluralize_days(days: int) -> str:
+    return f"{days} day{pluralize(days)}"

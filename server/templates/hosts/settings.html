@@ -53,6 +53,20 @@
       <div class="form-keys"><button type="submit" class="btn">Save</button></div>
     </form>
 
+    {% if host.latest_report %}
+    {# Pause (hosts.services.pause_host): one submit key per fixed length, no JavaScript. #}
+    <form class="surface panel form" method="post" action="{% url 'host-pause' host.pk %}" aria-labelledby="pause-title">
+      {% csrf_token %}
+      <h2 class="section-title" id="pause-title">Pause</h2>
+      {% if title_status.paused_until %}<p>Paused until {{ title_status.paused_until }}. Pausing again starts from now.</p>{% endif %}
+      <p class="muted">Turned this host off on purpose? While it is paused it isn't marked offline, isn't in the overview's problems and sends no Discord messages; its Kubernetes node's "not ready" is quiet too. It ends by itself.</p>
+      <div class="form-keys">
+        {% for days in pause_days %}<button type="submit" class="btn" name="days" value="{{ days }}">Pause {{ days }} day{{ days|pluralize }}</button>{% endfor %}
+        {% if title_status.paused_until %}<button type="submit" class="btn" formaction="{% url 'host-resume' host.pk %}">Resume now</button>{% endif %}
+      </div>
+    </form>
+    {% endif %}
+
     <form class="surface panel form js-confirm" method="post" action="{% url 'host-rotate' host.pk %}">
       {% csrf_token %}
       {# One-time key (a nonce, not a secret): a re-sent POST can't rotate the token twice. #}

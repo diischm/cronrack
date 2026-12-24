@@ -17,6 +17,7 @@ from django.utils import timezone
 from clusters.presenters import snapshot_sections, versions_context
 from hosts.presenters import STATUS_LABELS
 from rules.engine import CLUSTER_OFFLINE_RULE, evaluate_cluster
+from rules.forms import CHOICE_LABELS, NOTE_MAX
 
 STATES = ("healthy", "broken", "xss", "truncated", "offline", "waiting")
 
@@ -324,7 +325,12 @@ def preview_context(state: str = "healthy") -> dict[str, Any]:
             "settings_url": "/clusters/1/settings/",
             # Empty on purpose: cluster.js then doesn't refresh the preview from real data.
             "json_url": "",
+            # Empty: the preview shows no "Hide…" forms (there is nothing to post them to).
+            "hide_url": "",
         },
+        "hidden": [],
+        "hide_choices": list(CHOICE_LABELS.items()),
+        "note_max": NOTE_MAX,
         **snapshot_sections(
             snapshot,
             findings,

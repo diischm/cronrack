@@ -144,7 +144,30 @@
       head.remove();
       code.remove();
     }
+    fillHide(li, issue, fingerprint);
     return li;
+  }
+
+  // "Hide…" (components/finding_card.html): only the hex fingerprint goes into the form, and
+  // the problem's words into the visually hidden part of the key, with textContent.
+  function fillHide(li, issue, fingerprint) {
+    const menu = li.querySelector(".hide-menu");
+    if (!menu) {
+      return;
+    }
+    if (issue.can_hide !== true || !/^[0-9a-f]{64}$/.test(fingerprint)) {
+      menu.remove();
+      return;
+    }
+    const key = fingerprint.slice(0, 12);
+    menu.querySelector("input[name=fingerprint]").value = fingerprint;
+    menu.querySelector(".hide-menu__what").textContent = " " + text(issue.text);
+    const help = menu.querySelector(".hide-menu__help");
+    const note = menu.querySelector("input[name=note]");
+    help.id = "hide-help-" + key;
+    note.id = "hide-note-" + key;
+    note.setAttribute("aria-describedby", help.id);
+    menu.querySelector("label").setAttribute("for", note.id);
   }
 
   function renderFindings(data) {
@@ -154,6 +177,10 @@
     }
     // Don't pull the rug from under a keyboard user (e.g. on a Copy key): next time.
     if (list.contains(document.activeElement)) {
+      return;
+    }
+    // Nor while a "Hide…" form is open (a note may be half typed): next time.
+    if (list.querySelector("details[open]")) {
       return;
     }
     const issues = (Array.isArray(data.issues) ? data.issues : []).filter((i) => i && typeof i === "object");

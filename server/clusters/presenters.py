@@ -13,7 +13,14 @@ from clusters.models import Cluster
 from clusters.services import effective_cluster_status, node_key
 from hosts.humanize import ago, duration
 from hosts.models import Host
-from hosts.presenters import STATUS_LABELS, OwnerData, finding_summary, iso_utc, issue_dict
+from hosts.presenters import (
+    STATUS_LABELS,
+    OwnerData,
+    finding_summary,
+    hidden_list,
+    iso_utc,
+    issue_dict,
+)
 from rules.base import Finding
 from rules.engine import (
     CLUSTER_OFFLINE_RULE,
@@ -21,6 +28,8 @@ from rules.engine import (
     evaluate_cluster,
     top_issues,
 )
+from rules.forms import CHOICE_LABELS, NOTE_MAX
+from rules.hiding import can_hide
 from rules.k8s import pod_severity, workload_severity
 from rules.versions import is_behind, minor_of
 
@@ -32,8 +41,15 @@ def active_cluster_findings(cluster: Cluster, now: datetime, data: OwnerData) ->
 
     Like hosts, the "stopped reporting" finding is not listed: the status says it.
     """
+    return split_cluster_findings(cluster, now, data)[0]
+
+
+def split_cluster_findings(
+    cluster: Cluster, now: datetime, data: OwnerData
+) -> tuple[list[Finding], list[Finding]]:
+    """(active, hidden) of the cluster, like hosts.presenters.split_findings."""
     if cluster.latest_snapshot is None:
-        return []
+        return [], []
     findings = evaluate_cluster(
         cluster,
         cluster.latest_snapshot,
@@ -42,10 +58,13 @@ def active_cluster_findings(cluster: Cluster, now: datetime, data: OwnerData) ->
         latest=data.latest,
         notify=data.notify,
     )
-    active, _ = apply_suppressions(
+    active, hidden = apply_suppressions(
         findings, cluster, now, suppressions=data.suppressions, scope="cluster"
     )
-    return [f for f in active if f.rule_id != CLUSTER_OFFLINE_RULE]
+    return (
+        [f for f in active if f.rule_id != CLUSTER_OFFLINE_RULE],
+        [f for f in hidden if f.rule_id != CLUSTER_OFFLINE_RULE],
+    )
 
 
 def cluster_status(cluster: Cluster, now: datetime, data: OwnerData) -> dict[str, str]:
@@ -226,7 +245,10 @@ def snapshot_sections(
     counts = snapshot.get("pod_counts") or {}
     argo = snapshot.get("argo") or []
     return {
-        "issues": [issue_dict(f) for f in top_issues(findings, n=len(findings))],
+        "issues": [
+            {**issue_dict(f), "can_hide": can_hide(f)}
+            for f in top_issues(findings, n=len(findings))
+        ],
         "tiles": {
             "nodes_ready": sum(1 for n in nodes if n["ready"]),
             "nodes_total": len(nodes),
@@ -272,6 +294,7 @@ def cluster_context(cluster: Cluster, now: datetime) -> dict[str, Any]:
     """Everything the cluster page and /api/v1/clusters/<id>/detail.json show."""
     data = OwnerData(cluster.owner)
     snapshot = _snapshot(cluster)
+    active, hidden = split_cluster_findings(cluster, now, data)
     linked = {
         key: {"id": host.pk, "name": host.name, "url": reverse("host-detail", args=[host.pk])}
         for key, host in _node_hosts(cluster).items()
@@ -289,10 +312,14 @@ def cluster_context(cluster: Cluster, now: datetime) -> dict[str, Any]:
             "url": reverse("cluster-detail", args=[cluster.pk]),
             "settings_url": reverse("cluster-settings", args=[cluster.pk]),
             "json_url": reverse("cluster-detail-json", args=[cluster.pk]),
+            "hide_url": reverse("cluster-hide", args=[cluster.pk]),
         },
+        "hidden": hidden_list(cluster, hidden, now, data),
+        "hide_choices": list(CHOICE_LABELS.items()),
+        "note_max": NOTE_MAX,
         **snapshot_sections(
             snapshot,
-            active_cluster_findings(cluster, now, data),
+            active,
             linked,
             versions_context(snapshot, data, _reporter_helm(cluster)),
         ),

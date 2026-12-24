@@ -108,11 +108,12 @@
 sudo journalctl -u cronrack-agent -n 50 --no-pager</pre>
     {% endif %}
     <ul class="plain-list" id="cluster-issues">
-      {% for issue in issues %}{% include "components/finding_card.html" with issue=issue %}{% endfor %}
+      {% for issue in issues %}{% include "components/finding_card.html" with issue=issue hide_url=cluster.hide_url %}{% endfor %}
     </ul>
     <p class="muted" id="cluster-no-issues"{% if issues or cluster.status == "offline" or not cluster.has_snapshot %} hidden{% endif %}>Nothing needs you in this cluster.</p>
+    {% include "components/hidden_list.html" %}
   </section>
-  <template id="finding-template">{% include "components/finding_card.html" with blank=True %}</template>
+  <template id="finding-template">{% include "components/finding_card.html" with blank=True hide_url=cluster.hide_url %}</template>
 
   {% if cluster.has_snapshot %}
     <section class="surface panel" aria-labelledby="sec-nodes">

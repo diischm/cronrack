@@ -625,7 +625,7 @@ def test_detail_page_sections(alice_client: Client, alice):
 
     assert set(ctx["host"]) == {
         "id", "name", "status", "status_label", "last_seen_human", "has_report",
-        "agent_version",
+        "agent_version", "paused_until",
     }  # fmt: skip
     assert ctx["updates"] == {"total": 12, "security": 3, "reboot_required": True}
     assert ctx["containers"]["problems"] == [

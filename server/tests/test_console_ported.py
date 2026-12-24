@@ -50,7 +50,7 @@ def service(name: str) -> dict:
         ("red", [service("a.timer"), service("b.timer")], "2 issues"),
         ("yellow", [{"text": "x"}, {"text": "y"}, {"text": "z"}], "3 issues"),
         ("waiting", [], "Waiting for the first report"),
-        ("maintenance", [{"text": "x"}], "Maintenance"),
+        ("maintenance", [{"text": "x"}], "Paused"),
     ],
 )
 def test_short_summary(status, issues, expected):

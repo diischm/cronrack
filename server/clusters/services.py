@@ -25,7 +25,7 @@ from clusters.updates import latest_versions
 from hosts.humanize import duration
 from hosts.models import Host
 from hosts.services import REPORT_INTERVAL_SECONDS, STUCK_AFTER_INTERVALS
-from rules.base import Finding, fingerprint
+from rules.base import Finding, fingerprint, node_key
 from rules.engine import (
     CLUSTER_OFFLINE_RULE,
     OFFLINE,
@@ -70,11 +70,6 @@ def split_report(report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]
         stub = {"uid": cluster.get("uid"), "truncated": cluster.get("truncated") is True}
     host_part = {**report, "kubernetes": {"node": kube.get("node"), "cluster": stub}}
     return host_part, cluster if isinstance(cluster, dict) else None
-
-
-def node_key(name: Any) -> str:
-    """How a host name and a node name are compared: first DNS label, lowercased."""
-    return name.lower().split(".")[0] if isinstance(name, str) else ""
 
 
 def _default_name(owner_id: int, host: Host) -> str:

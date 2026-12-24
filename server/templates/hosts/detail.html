@@ -30,7 +30,7 @@
       <span class="st st--{{ host.status }}">{% if host.status == "green" %}OK{% else %}{{ host.status_label }}{% endif %}</span>
     </div>
     <div class="host-unit__report">
-      <p class="host-unit__meta">Last report {{ host.last_seen_human }} · Agent {% if host.agent_version %}v{{ host.agent_version }}{% else %}version unknown (no report yet){% endif %} · Server v{{ server_version }}</p>
+      <p class="host-unit__meta">Last report {{ host.last_seen_human }} · Agent {% if host.agent_version %}v{{ host.agent_version }}{% else %}version unknown (no report yet){% endif %} · Server v{{ server_version }}{% if host.paused_until %} · Paused until {{ host.paused_until }}{% endif %}</p>
       {# Shown by actions.js while "Check now" waits for the agent (only after 300ms). #}
       <span class="loader loader--sm" role="status" aria-label="Waiting for the agent" id="check-loader" hidden><span></span><span></span><span></span></span>
       {% if host.status == "offline" and not example %}
@@ -111,26 +111,7 @@ sudo journalctl -u cronrack-agent -n 50 --no-pager</pre>
       {% elif host.status != "offline" %}
         <p class="muted">Nothing needs you on this host.</p>
       {% endif %}
-      {% if hidden %}
-        {# What the user hid here ("This is expected" / snoozed), each with Show again. #}
-        <details class="hidden-list">
-          <summary>Hidden here ({{ hidden|length }})</summary>
-          <ul class="plain-list">
-            {% for row in hidden %}
-              <li class="hidden-row">
-                <div class="hidden-row__what">
-                  <span>{{ row.text }}</span>
-                  <span class="muted">{{ row.label }}{% if not row.now %} · Not happening now{% endif %}{% if row.note %} · {{ row.note }}{% endif %}</span>
-                </div>
-                <form method="post" action="{% url 'suppression-show' row.id %}">
-                  {% csrf_token %}
-                  <button type="submit" class="btn btn--sm">Show again<span class="visually-hidden">: {{ row.text }}</span></button>
-                </form>
-              </li>
-            {% endfor %}
-          </ul>
-        </details>
-      {% endif %}
+      {% include "components/hidden_list.html" %}
     </section>
 
     {% comment %}

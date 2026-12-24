@@ -1,0 +1,24 @@
+{# PLACEHOLDER — Apo owns the final version #}
+{% comment %}
+  "Hidden here (N)" on the host and cluster pages: what the user hid there ("This is expected"
+  or snoozed), each with Show again. `hidden` = hosts.presenters.hidden_list(). Escaped text only.
+{% endcomment %}
+{% if hidden %}
+  <details class="hidden-list">
+    <summary>Hidden here ({{ hidden|length }})</summary>
+    <ul class="plain-list">
+      {% for row in hidden %}
+        <li class="hidden-row">
+          <div class="hidden-row__what">
+            <span>{{ row.text }}</span>
+            <span class="muted">{{ row.label }}{% if not row.now %} · Not happening now{% endif %}{% if row.note %} · {{ row.note }}{% endif %}</span>
+          </div>
+          <form method="post" action="{% url 'suppression-show' row.id %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn--sm">Show again<span class="visually-hidden">: {{ row.text }}</span></button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  </details>
+{% endif %}

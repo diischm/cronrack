@@ -20,6 +20,7 @@ from rules.base import (
     EffectiveRule,
     Finding,
     RuleContext,
+    node_key,
 )
 from rules.k8s import CLUSTER_RULES
 from rules.network import NETWORK_RULES
@@ -329,6 +330,33 @@ def evaluate_cluster(
     )
 
 
+NODE_NOT_READY = "k8s.node_not_ready"
+
+
+def paused_nodes(cluster, now: datetime) -> set[str]:
+    """Node keys of this cluster whose host the owner paused ("turned off on purpose"): their
+    "not ready" is expected while the pause runs, so apply_suppressions treats it like a
+    snooze (hidden, and its Discord row ends quietly, never "resolved").
+
+    Only the owner's hosts linked to this cluster (clusters.services.link_nodes, matched by
+    the host name the agent reports). A name that a linked host that is NOT paused also has is
+    left alone: two hosts both called "pi" must not quiet each other's node.
+    """
+    if getattr(cluster, "pk", None) is None or not hasattr(cluster, "_meta"):
+        return set()  # unsaved, or the dev preview's stand-in object
+    from hosts.models import Host
+
+    paused, running = set(), set()
+    linked = Host.objects.filter(owner_id=cluster.owner_id, cluster_id=cluster.pk).values_list(
+        "latest_report__hostname", "maintenance_until"
+    )
+    for hostname, until in linked:
+        key = node_key(hostname)
+        if key:
+            (paused if until is not None and until > now else running).add(key)
+    return paused - running
+
+
 def suppression_active(suppression, now: datetime) -> bool:
     if suppression.kind == "expected":
         return True
@@ -350,6 +378,7 @@ def apply_suppressions(
             load_cluster_suppressions(host) if scope == "cluster" else load_suppressions(host)
         )
     column = "cluster_id" if scope == "cluster" else "host_id"
+    paused = paused_nodes(host, now) if scope == "cluster" else set()
     hidden = {
         s.fingerprint
         for s in suppressions
@@ -359,7 +388,11 @@ def apply_suppressions(
     }
     active, suppressed = [], []
     for finding in findings:
-        (suppressed if finding.fingerprint in hidden else active).append(finding)
+        quiet = finding.fingerprint in hidden or (
+            finding.rule_id == NODE_NOT_READY
+            and node_key(finding.subject.partition(":")[2]) in paused
+        )
+        (suppressed if quiet else active).append(finding)
     return active, suppressed
 
 

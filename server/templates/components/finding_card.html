@@ -11,6 +11,30 @@
   <div class="issue-line issue-line--{% if blank %}info{% elif issue.severity == 'red' %}red{% elif issue.severity == 'yellow' %}yellow{% else %}info{% endif %}">
     {% if blank %}{% include "components/status_icon.html" with status="info" label=None %}{% elif issue.severity == "red" or issue.severity == "yellow" %}{% include "components/status_icon.html" with status=issue.severity label=None %}{% else %}{% include "components/status_icon.html" with status="info" label=None %}{% endif %}
     <span class="issue-line__text">{% if not blank %}{{ issue.text }}{% endif %}</span>
+    {% comment %}
+      "Hide…" (rules.views.cluster_hide), as on the host page. Needs hide_url, hide_choices and
+      note_max in the context. In the blank copy cluster.js fills only the hex fingerprint, the
+      ids and the visually hidden problem text (textContent), or removes it when can_hide is off.
+    {% endcomment %}
+    {% if hide_url and blank or hide_url and issue.can_hide %}
+    {% with key=issue.fingerprint|slice:':12' %}
+    <details class="hide-menu">
+      <summary class="hide-menu__key">Hide…<span class="visually-hidden hide-menu__what">{% if not blank %} {{ issue.text }}{% endif %}</span></summary>
+      <form class="hide-menu__form" method="post" action="{{ hide_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="fingerprint" value="{% if not blank %}{{ issue.fingerprint }}{% endif %}">
+        <p class="hide-menu__help muted"{% if not blank %} id="hide-help-{{ key }}"{% endif %}>Hidden from the overview, no Discord pings. Show it again any time from this page; a snooze comes back by itself.</p>
+        <div class="field">
+          <label class="field__label"{% if not blank %} for="hide-note-{{ key }}"{% endif %}>Note (optional)</label>
+          <input class="well" type="text" name="note" maxlength="{{ note_max }}" autocomplete="off"{% if not blank %} id="hide-note-{{ key }}" aria-describedby="hide-help-{{ key }}"{% endif %}>
+        </div>
+        <div class="hide-menu__keys">
+          {% for value, label in hide_choices %}<button type="submit" class="btn btn--sm" name="choice" value="{{ value }}">{{ label }}</button>{% endfor %}
+        </div>
+      </form>
+    </details>
+    {% endwith %}
+    {% endif %}
   </div>
   {% if blank or issue.why %}<p class="finding__why">{% if not blank %}{{ issue.why }}{% endif %}</p>{% endif %}
   {% if blank or issue.fix %}

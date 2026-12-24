@@ -14,6 +14,8 @@ urlpatterns = [
     path("hosts/<int:host_id>/rotate/", views.host_rotate, name="host-rotate"),
     path("hosts/<int:host_id>/revoke/", views.host_revoke, name="host-revoke"),
     path("hosts/<int:host_id>/delete/", views.host_delete, name="host-delete"),
+    path("hosts/<int:host_id>/pause/", views.host_pause, name="host-pause"),
+    path("hosts/<int:host_id>/resume/", views.host_resume, name="host-resume"),
     path(
         "api/v1/hosts/<int:host_id>/status.json",
         views.host_status_json,

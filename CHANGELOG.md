@@ -68,6 +68,14 @@ before 1.0.0, any release may change things that worked before, and the notes sa
 
 ### Added
 
+- **Pause a host you turned off on purpose** (host settings: 1, 7 or 30 days, Resume now).
+  A paused host shows "Paused", isn't marked offline, isn't in the overview's problems and
+  sends nothing; its Kubernetes node's "not ready" is quiet too. It ends by itself; a host
+  still off then goes offline with one alert. Before this, maintenance existed only in the
+  Django admin. Also fixed: a host whose maintenance had ended was never marked offline again.
+- **Hide… on the cluster page**, like on the host page (Snooze 1 day / 7 days, This is
+  expected, "Hidden here" with Show again).
+
 - **Hide a problem you expect, from the host page.** Each problem has a "Hide…" key:
   "This is expected" (until you show it again), "Snooze 1 day" or "Snooze 7 days", with an
   optional note. A hidden problem leaves the overview and the host's colour at once, and its

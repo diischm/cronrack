@@ -1,7 +1,7 @@
 """Things that change a host and are shared by the agent socket, views and scheduler."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from asgiref.sync import async_to_sync
@@ -19,6 +19,7 @@ from rules.engine import (
     evaluate,
     load_overrides,
     load_suppressions,
+    top_issues,
 )
 from rules.registry import get_rule
 
@@ -203,9 +204,13 @@ def mark_silent_hosts_offline(now: datetime | None = None) -> list[Host]:
     default_silent = Prefs._meta.get_field("silent_after_seconds").default
     silent_after = dict(Prefs.objects.values_list("owner_id", "silent_after_seconds"))
 
-    candidates = Host.objects.exclude(
-        status__in=[Host.Status.WAITING, Host.Status.OFFLINE, Host.Status.MAINTENANCE]
-    ).values_list("pk", "owner_id")
+    # A host stays "maintenance" (stored) after its pause ends until it reports again, so a
+    # maintenance host is skipped only while the pause still runs.
+    candidates = (
+        Host.objects.exclude(status__in=[Host.Status.WAITING, Host.Status.OFFLINE])
+        .exclude(status=Host.Status.MAINTENANCE, maintenance_until__gt=now)
+        .values_list("pk", "owner_id")
+    )
 
     marked = []
     for host_id, owner_id in candidates:
@@ -215,6 +220,8 @@ def mark_silent_hosts_offline(now: datetime | None = None) -> list[Host]:
             host = Host.objects.select_for_update().filter(pk=host_id).first()
             if host is None or host.status in (Host.Status.OFFLINE, Host.Status.WAITING):
                 continue
+            if host.maintenance_until is not None and host.maintenance_until > now:
+                continue  # paused: not offline, whatever it does
             reason = silence_reason(host, now, threshold)
             if reason is None:
                 continue
@@ -231,3 +238,87 @@ def mark_silent_hosts_offline(now: datetime | None = None) -> list[Host]:
             dispatch.after_commit(host, now)
         marked.append(host)
     return marked
+
+
+# --- pause: "I turned this host off on purpose" (Host.maintenance_until) -----------------------
+
+# The only pause lengths, in days. No "forever": a forgotten pause must not hide a dead host
+# for good, so the longest is 30 days (pausing again starts a new period from now).
+PAUSE_DAYS = (1, 7, 30)
+
+
+def pause_host(host: Host, days: int, now: datetime | None = None) -> Host:
+    """Pause `host` (the requester's own: the view checks) for `days` from now.
+
+    A paused host shows "Paused", is never in the overview's problems, is not marked offline,
+    and its messages wait (notifications.dispatch, maintenance). Its open "stopped reporting"
+    problem ends quietly now: if it is still off when the pause ends, the scheduler marks it
+    offline again, with one new alert.
+    """
+    from activity.events import record_status_change
+    from notifications import dispatch
+
+    if days not in PAUSE_DAYS:
+        raise ValueError("unknown pause length")
+    if now is None:
+        now = timezone.now()
+    with transaction.atomic():
+        host = Host.objects.select_for_update().get(pk=host.pk)
+        old_status = host.status
+        host.maintenance_until = now + timedelta(days=days)
+        host.status = Host.Status.MAINTENANCE
+        host.save(update_fields=["maintenance_until", "status"])
+        if old_status != host.status:
+            record_status_change(host, old_status, host.status, [])
+        dispatch.end_quietly(host, fingerprint(OFFLINE_RULE, host.pk, ""), now)
+    _refresh_node_cluster(host, now)
+    return host
+
+
+def resume_host(host: Host, now: datetime | None = None) -> Host:
+    """End `host`'s pause now. Its colour comes from its last report, without the offline
+    check: if it is still switched off, the scheduler's next pass marks it offline and alerts
+    (mark_silent_hosts_offline), like any host that stops reporting."""
+    from activity.events import record_status_change
+    from notifications import dispatch
+
+    if now is None:
+        now = timezone.now()
+    with transaction.atomic():
+        host = Host.objects.select_for_update().get(pk=host.pk)
+        host.maintenance_until = None
+        found = []
+        if host.latest_report is not None:
+            from notifications.config import load_config
+
+            found = [
+                f
+                for f in evaluate(
+                    host,
+                    host.latest_report,
+                    now,
+                    overrides=load_overrides(host),
+                    notify=load_config(host.owner_id),
+                )
+                if f.rule_id != OFFLINE_RULE
+            ]
+        active, _ = apply_suppressions(found, host, now, suppressions=load_suppressions(host))
+        old_status = host.status
+        host.status = compute_status(active, host, now)
+        host.save(update_fields=["maintenance_until", "status"])
+        if old_status != host.status:
+            record_status_change(host, old_status, host.status, top_issues(active))
+        dispatch.after_commit(host, now)  # what waited during the pause goes out now
+    _refresh_node_cluster(host, now)
+    return host
+
+
+def _refresh_node_cluster(host: Host, now: datetime) -> None:
+    """The cluster this host is a node of: its colour depends on whether the node is paused
+    (rules.engine.evaluate_cluster), so work it out again now instead of at the next
+    snapshot."""
+    if host.cluster_id is None:
+        return
+    from rules.hiding import refresh_cluster
+
+    refresh_cluster(host.cluster, now)

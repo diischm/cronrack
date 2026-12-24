@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from django.urls import reverse
+from django.utils import timezone
 
 from activity.models import StatusEvent
 from clusters.services import node_key
@@ -48,7 +49,7 @@ STATUS_LABELS = {
     "green": "All good",
     "offline": "Offline",
     "waiting": "Waiting",
-    "maintenance": "Maintenance",
+    "maintenance": "Paused",
 }
 NEEDS_ATTENTION = frozenset({"red", "yellow", "offline"})
 # A parenthesised technical detail in an issue text: "immich-server exited (code 137)".
@@ -116,17 +117,16 @@ def split_findings(
     )
 
 
-def hidden_list(
-    host: Host, hidden: list[Finding], now: datetime, data: OwnerData
-) -> list[dict[str, Any]]:
-    """The host page's "Hidden here" list: every "This is expected" and running snooze of
-    the host, oldest first, with the problem's text when it is still there. Notes and
-    subjects are user and agent text: the template escapes them."""
+def hidden_list(subject, hidden: list[Finding], now: datetime, data: OwnerData) -> list[dict]:
+    """The host or cluster page's "Hidden here" list: every "This is expected" and running
+    snooze of that host or cluster, oldest first, with the problem's text when it is still
+    there. Notes and subjects are user and agent text: the template escapes them."""
     current = {f.fingerprint: f for f in hidden}
+    column = "host_id" if isinstance(subject, Host) else "cluster_id"
     rows = []
     seen: set[str] = set()
     for row in sorted(data.suppressions, key=lambda r: (r.created_at, r.pk)):
-        if row.host_id != host.pk or not suppression_active(row, now):
+        if getattr(row, column) != subject.pk or not suppression_active(row, now):
             continue
         if row.fingerprint in seen:
             continue  # a duplicate (e.g. made in the admin): one line per problem
@@ -196,7 +196,7 @@ def short_summary(status: str, issues: Sequence[dict[str, Any]]) -> str:
     if status == "waiting":
         return "Waiting for the first report"
     if status == "maintenance":
-        return "Maintenance"
+        return "Paused"
     if not issues:
         return "All good"
     if len(issues) == 1:
@@ -547,8 +547,22 @@ def _disk_rows(report: dict, findings: list[Finding]):
 def host_status(host: Host, now: datetime, data: OwnerData | None = None) -> dict[str, str]:
     """The status the UI shows for one host and its words (host detail header, host settings
     title). Offline is worked out now, not only by the scheduler."""
-    status = (data or OwnerData(host.owner)).status(host, now)
-    return {"status": status, "status_label": STATUS_LABELS.get(status, status)}
+    data = data or OwnerData(host.owner)
+    status = data.status(host, now)
+    return {
+        "status": status,
+        "status_label": STATUS_LABELS.get(status, status),
+        "paused_until": paused_until(host, now, data),
+    }
+
+
+def paused_until(host: Host, now: datetime, data: OwnerData) -> str:
+    """'9 Nov 2026, 14:32' in the user's time zone while the host is paused, else ''."""
+    until = host.maintenance_until
+    if until is None or until <= now:
+        return ""
+    local = timezone.localtime(until, data.tz)
+    return f"{local.day} {local:%b %Y}, {local:%H:%M}"
 
 
 def _kubernetes_panel(host: Host, report: dict, data: OwnerData) -> dict[str, Any] | None:
