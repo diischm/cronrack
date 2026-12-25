@@ -9,7 +9,7 @@ and /api/v1/overview.json can't disagree:
 - hosts[].cpu_spark: 24 h of CPU as an SVG path built from numbers only.
 - network: the strip plus the Internet's latency, loss, DNS and its 24 h trend.
 - totals: pending updates (security too) and running containers, summed.
-- attention_count counts the network when it is down or slow (dimi, Dec 17 2026).
+- attention_count counts the network when it is down or slow.
 """
 
 import re

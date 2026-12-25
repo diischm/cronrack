@@ -449,7 +449,7 @@ def test_network_problem_counts_once_and_is_no_host_issue(alice, alice_client, h
     ingest = make_report(network=net(internet=0))
     Host.objects.filter(pk=host.pk).update(latest_report=ingest)
     data = overview_context(alice, timezone.now())
-    # Dimi, Dec 17 2026: an outage counts in the headline and is a problems row of its own.
+    # An outage counts in the headline and is a problems row of its own.
     assert data["attention_count"] == 1
     assert [p["kind"] for p in data["problems"]] == ["network"]
     assert data["hosts"][0]["issues"] == []
